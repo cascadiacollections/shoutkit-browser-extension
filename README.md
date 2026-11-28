@@ -152,5 +152,5 @@ license.
 ## Repository
 
 Source:
-[cascadiacollections/shoutkit-browser-extension](https://github.com/cascadiacollections/shoutkit-browser-extension)
-(being renamed from `sir-chrome-extension`). This tree does not publish a release or a Web Store listing.
+[cascadiacollections/shoutkit-browser-extension](https://github.com/cascadiacollections/shoutkit-browser-extension).
+This tree does not publish a release or a Web Store listing.
