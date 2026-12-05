@@ -6,7 +6,7 @@
     "Use async/await for asynchronous code, and prefer const/let over var.",
     "Follow Chrome extension manifest v3 conventions.",
     "Tests are located in the 'test' directory and use Mocha and Chai.",
-    "Assume the dev environment uses VS Code, Prettier, and ESLint."
+    "Assume the dev environment uses VS Code, Prettier, and Oxlint."
   ],
   "instructions": [
     "Generate code in TypeScript unless otherwise specified.",

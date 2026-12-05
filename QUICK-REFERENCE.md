@@ -68,7 +68,7 @@ Essential extensions automatically recommended:
 - Chrome Extension Developer Tools
 - JavaScript Debugger (Nightly)
 - TypeScript support
-- ESLint + Prettier
+- Oxlint + Prettier
 - Mocha Test Explorer
 - GitLens
 - GitHub Copilot

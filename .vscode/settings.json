@@ -5,7 +5,7 @@
     "editor.detectIndentation": false,
     "editor.formatOnSave": true,
     "editor.codeActionsOnSave": {
-        "source.fixAll.eslint": "explicit",
+        "source.fixAll.oxc": "explicit",
         "source.organizeImports": "explicit"
     },
     "typescript.preferences.quoteStyle": "single",

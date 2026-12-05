@@ -116,7 +116,7 @@ app/
 test/                     # Test files
 webpack.config.js        # Build configuration
 tsconfig.json           # TypeScript configuration
-eslint.config.mjs       # ESLint configuration
+.oxlintrc.json           # Oxlint configuration
 ```
 
 ## Submitting Changes

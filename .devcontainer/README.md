@@ -8,7 +8,7 @@ environment.
 - **Node.js 24**: Latest LTS version
 - **Git**: Pre-installed and configured
 - **GitHub CLI**: For GitHub integration
-- **VS Code Extensions**: Pre-configured with TypeScript, ESLint, Prettier support
+- **VS Code Extensions**: Pre-configured with TypeScript, Oxlint, Prettier support
 - **GitHub Copilot**: AI-powered coding assistance included
 - **Automatic Setup**: Dependencies install and initial build on container creation
 - **Type Checking**: Runs on container start to ensure everything is working
