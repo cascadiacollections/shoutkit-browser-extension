@@ -160,7 +160,7 @@ function startBackground(): void {
       return reply([], false, 'Unknown request.');
     } catch (error) {
       // Kept: a failed directory call is otherwise invisible in the service worker.
-      // eslint-disable-next-line no-console
+      // oxlint-disable-next-line no-console
       console.error('ShoutKit request failed', error);
       return reply([], false, DIRECTORY_UNAVAILABLE);
     }

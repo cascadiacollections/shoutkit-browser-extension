@@ -2,7 +2,7 @@
   "recommendations": [
     // TypeScript and JavaScript
     "ms-vscode.vscode-typescript-next",
-    "ms-vscode.vscode-eslint",
+    "oxc.oxc-vscode",
     "esbenp.prettier-vscode",
     "visualstudioexptteam.vscodeintellicode",
 

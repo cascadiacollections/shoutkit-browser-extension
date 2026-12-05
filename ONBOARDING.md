@@ -84,7 +84,7 @@ If you have [Docker Desktop](https://www.docker.com/products/docker-desktop) and
 2. Install recommended extensions when prompted (see `.vscode/extensions.json`)
 3. The workspace will automatically configure:
    - TypeScript language server
-   - ESLint for code quality
+   - Oxlint for code quality
    - Prettier for formatting
    - Chrome debugging tools
 
@@ -112,7 +112,7 @@ cd shoutkit-browser-extension
 npm install
 ```
 
-This will install all development dependencies including TypeScript, Webpack, ESLint, and testing tools.
+This will install all development dependencies including TypeScript, Webpack, Oxlint, and testing tools.
 
 ### 3. Build the Extension
 
@@ -194,7 +194,7 @@ All commands should complete successfully with no errors.
 3. **Review key files:**
    - `.github/copilot-instructions.md` - Coding standards and patterns
    - `tsconfig.json` - TypeScript configuration
-   - `eslint.config.mjs` - Linting rules
+   - `.oxlintrc.json` - Linting rules
    - `.editorconfig` - Editor settings
 
 ### Development Workflow

@@ -20,8 +20,9 @@ updates:
     target-branch: "main"
     versioning-strategy: "increase"
     ignore:
-      # TypeScript 7.x is the preview native port; ts-loader / typescript-eslint
-      # don't support it yet. Stay on the stable 5.x line.
+      # TypeScript 7.x is the preview native port; ts-loader does not support
+      # it yet. Stay on the stable 5.x line. Type-aware linting uses
+      # oxlint-tsgolint, which does not change the compiler.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
     groups:
