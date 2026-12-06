@@ -5,6 +5,9 @@ import type { ExtensionPush, ExtensionResponse } from './protocol';
 import { isFavorite } from './favorites';
 import { stationSubtitle, trackLabel, type Station } from './stations';
 
+const UNREACHABLE =
+  "ShoutKit's player did not answer. Close this popup and open it again.";
+
 type Chip =
   'popular' | 'saved' | 'rock' | 'jazz' | 'news' | 'classical' | 'electronic';
 
@@ -18,7 +21,7 @@ function isResponse(value: unknown): value is ExtensionResponse {
   );
 }
 
-function initPopup(doc: Document): void {
+export function initPopup(doc: Document): void {
   const stationName = doc.getElementById('station-name');
   const trackName = doc.getElementById('track-name');
   const transport = doc.getElementById('transport');
@@ -54,6 +57,8 @@ function initPopup(doc: Document): void {
   let stations: Station[] = [];
   let chip: Chip = 'popular';
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Only the newest list request may replace the list. */
+  let listRequest = 0;
 
   const chips = Array.from(
     doc.querySelectorAll<HTMLButtonElement>('.chips button')
@@ -199,11 +204,34 @@ function initPopup(doc: Document): void {
     renderList();
   };
 
-  const post = async (message: Record<string, unknown>): Promise<void> => {
-    const raw: unknown = await chrome.runtime.sendMessage(message);
+  const post = async (
+    message: Record<string, unknown>,
+    request?: number
+  ): Promise<void> => {
+    let raw: unknown;
+    try {
+      raw = await chrome.runtime.sendMessage(message);
+    } catch {
+      raw = undefined;
+    }
+    if (request !== undefined && request !== listRequest) {
+      // The user picked another chip or search while this one was loading.
+      return;
+    }
     if (isResponse(raw)) {
       apply(raw);
+      return;
     }
+    showBanner(UNREACHABLE);
+    if (request !== undefined) {
+      list.replaceChildren(note('No stations loaded.'));
+    }
+  };
+
+  /** Start a request whose answer replaces the station list. */
+  const postList = (message: Record<string, unknown>): Promise<void> => {
+    listRequest += 1;
+    return post(message, listRequest);
   };
 
   const setChip = (next: Chip): void => {
@@ -220,6 +248,7 @@ function initPopup(doc: Document): void {
     setChip(next);
     search.value = '';
     if (next === 'saved') {
+      listRequest += 1;
       stations = favorites;
       showBanner('');
       renderList();
@@ -227,10 +256,10 @@ function initPopup(doc: Document): void {
     }
     list.replaceChildren(note('Loading stations…'));
     if (next === 'popular') {
-      await post({ target: 'controller', type: 'top' });
+      await postList({ target: 'controller', type: 'top' });
       return;
     }
-    await post({ target: 'controller', type: 'tag', tag: next });
+    await postList({ target: 'controller', type: 'tag', tag: next });
   };
 
   const note = (text: string): HTMLElement => {
@@ -282,7 +311,7 @@ function initPopup(doc: Document): void {
       button.setAttribute('aria-pressed', 'false');
     }
     list.replaceChildren(note('Searching…'));
-    await post({ target: 'controller', type: 'search', query });
+    await postList({ target: 'controller', type: 'search', query });
   };
 
   for (const button of chips) {

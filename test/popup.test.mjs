@@ -1,0 +1,302 @@
+import { expect } from 'chai';
+import { readFileSync } from 'node:fs';
+
+/**
+ * A small stand-in for the popup DOM: only what popup.ts touches. Element
+ * classes go on globalThis because popup.ts checks them with instanceof.
+ */
+class FakeElement {
+  constructor(tag, id = '') {
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.children = [];
+    this.parent = null;
+    this.attributes = {};
+    this.dataset = {};
+    this.listeners = {};
+    this.hidden = false;
+    this.disabled = false;
+    this.className = '';
+    this.ownText = '';
+    const classes = new Set();
+    this.classList = {
+      add: name => classes.add(name),
+      contains: name => classes.has(name),
+    };
+  }
+
+  get textContent() {
+    return (
+      this.ownText + this.children.map(child => child.textContent).join('')
+    );
+  }
+
+  set textContent(value) {
+    this.children = [];
+    this.ownText = String(value);
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+
+  getAttribute(name) {
+    return this.attributes[name] ?? null;
+  }
+
+  addEventListener(type, listener) {
+    (this.listeners[type] ??= []).push(listener);
+  }
+
+  dispatch(type) {
+    const event = { type, preventDefault() {} };
+    for (const listener of this.listeners[type] ?? []) {
+      listener(event);
+    }
+  }
+
+  click() {
+    this.dispatch('click');
+  }
+
+  append(...nodes) {
+    for (const node of nodes) {
+      node.parent = this;
+      this.children.push(node);
+    }
+  }
+
+  replaceChildren(...nodes) {
+    this.children = [];
+    this.ownText = '';
+    this.append(...nodes);
+  }
+
+  replaceWith(node) {
+    const siblings = this.parent?.children ?? [];
+    const index = siblings.indexOf(this);
+    if (index !== -1) {
+      siblings[index] = node;
+      node.parent = this.parent;
+    }
+  }
+}
+
+class FakeHTMLElement extends FakeElement {}
+class FakeButton extends FakeHTMLElement {}
+class FakeForm extends FakeHTMLElement {}
+class FakeInput extends FakeHTMLElement {
+  constructor(tag, id) {
+    super(tag, id);
+    this.value = '';
+  }
+}
+
+function fakeDocument() {
+  const byId = {};
+  const make = (Kind, tag, id) => {
+    const element = new Kind(tag, id);
+    byId[id] = element;
+    return element;
+  };
+  make(FakeHTMLElement, 'p', 'station-name');
+  make(FakeHTMLElement, 'p', 'track-name');
+  make(FakeButton, 'button', 'transport');
+  make(FakeButton, 'button', 'favorite');
+  make(FakeForm, 'form', 'search-form');
+  make(FakeInput, 'input', 'search');
+  make(FakeHTMLElement, 'div', 'list');
+  make(FakeHTMLElement, 'p', 'banner').hidden = true;
+  make(FakeButton, 'button', 'metadata');
+  const chips = [
+    'popular',
+    'saved',
+    'rock',
+    'jazz',
+    'news',
+    'classical',
+    'electronic',
+  ].map(name => {
+    const button = new FakeButton('button');
+    button.dataset['chip'] = name;
+    return button;
+  });
+  return {
+    byId,
+    chips,
+    getElementById: id => byId[id] ?? null,
+    querySelectorAll: selector => (selector === '.chips button' ? chips : []),
+    createElement: tag =>
+      tag === 'button' ? new FakeButton(tag) : new FakeHTMLElement(tag),
+  };
+}
+
+function stationNamed(name, id) {
+  return {
+    id,
+    name,
+    streamUrl: `https://example.com/${id}.mp3`,
+    favicon: '',
+    countryCode: 'US',
+    tags: '',
+    codec: 'MP3',
+    bitrate: 128,
+  };
+}
+
+function response(stations, listed = true) {
+  return {
+    ok: true,
+    error: '',
+    snapshot: {
+      phase: 'idle',
+      station: null,
+      trackTitle: '',
+      trackArtist: '',
+      retryCount: 0,
+      statusText: 'Pick a station',
+    },
+    favorites: [],
+    stations,
+    listed,
+  };
+}
+
+/** `chrome` whose replies the test hands out one at a time. */
+function fakeChrome(answer) {
+  return {
+    runtime: {
+      sendMessage: message => answer(message),
+      onMessage: { addListener() {} },
+    },
+    permissions: {
+      contains: async () => true,
+      request: async () => true,
+    },
+  };
+}
+
+function deferred() {
+  let resolve = () => {};
+  let reject = () => {};
+  const promise = new Promise((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+async function settle() {
+  for (let index = 0; index < 10; index += 1) {
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+  }
+}
+
+function listNames(doc) {
+  return doc.byId['list'].children.map(row => row.textContent);
+}
+
+describe('popup', function () {
+  const globals = [
+    'chrome',
+    'HTMLElement',
+    'HTMLButtonElement',
+    'HTMLFormElement',
+    'HTMLInputElement',
+  ];
+  let saved;
+  let initPopup;
+
+  before(async function () {
+    ({ initPopup } = await import('../app/scripts/popup.ts'));
+  });
+
+  beforeEach(function () {
+    saved = globals.map(name => globalThis[name]);
+    globalThis.HTMLElement = FakeHTMLElement;
+    globalThis.HTMLButtonElement = FakeButton;
+    globalThis.HTMLFormElement = FakeForm;
+    globalThis.HTMLInputElement = FakeInput;
+  });
+
+  afterEach(function () {
+    globals.forEach((name, index) => {
+      globalThis[name] = saved[index];
+    });
+  });
+
+  it('shows the genre picked last, not the slower answer', async function () {
+    const rock = deferred();
+    const jazz = deferred();
+    globalThis.chrome = fakeChrome(async message => {
+      if (message.type === 'tag') {
+        return (message.tag === 'rock' ? rock : jazz).promise;
+      }
+      return response([]);
+    });
+    const doc = fakeDocument();
+    initPopup(doc);
+    await settle();
+
+    doc.chips[2].click();
+    doc.chips[3].click();
+    jazz.resolve(response([stationNamed('Jazz FM', 'jazz-fm')]));
+    await settle();
+    rock.resolve(response([stationNamed('Rock FM', 'rock-fm')]));
+    await settle();
+
+    expect(doc.chips[3].getAttribute('aria-pressed')).to.equal('true');
+    expect(listNames(doc).join(' ')).to.include('Jazz FM');
+    expect(listNames(doc).join(' ')).to.not.include('Rock FM');
+  });
+
+  it('keeps the saved list when a genre answers after switching to Saved', async function () {
+    const rock = deferred();
+    globalThis.chrome = fakeChrome(async message => {
+      if (message.type === 'tag') {
+        return rock.promise;
+      }
+      return response([]);
+    });
+    const doc = fakeDocument();
+    initPopup(doc);
+    await settle();
+
+    doc.chips[2].click();
+    doc.chips[1].click();
+    rock.resolve(response([stationNamed('Rock FM', 'rock-fm')]));
+    await settle();
+
+    expect(listNames(doc).join(' ')).to.include('No saved stations yet');
+  });
+
+  it('tells the user when the background does not answer', async function () {
+    globalThis.chrome = fakeChrome(async message => {
+      if (message.type === 'snapshot') {
+        return response([], false);
+      }
+      throw new Error(
+        'Could not establish connection. Receiving end does not exist.'
+      );
+    });
+    const doc = fakeDocument();
+    initPopup(doc);
+    await settle();
+
+    const banner = doc.byId['banner'];
+    expect(banner.hidden).to.equal(false);
+    expect(banner.textContent).to.not.equal('');
+    expect(listNames(doc).join(' ')).to.not.include('Loading');
+  });
+
+  it('announces errors to screen readers', function () {
+    const html = readFileSync(
+      new URL('../app/popup.html', import.meta.url),
+      'utf8'
+    );
+    const banner = html.match(/<p[^>]*id="banner"[^>]*>/)?.[0] ?? '';
+    expect(banner).to.match(/role="alert"/);
+  });
+});
