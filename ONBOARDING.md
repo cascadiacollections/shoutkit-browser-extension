@@ -1,8 +1,8 @@
 # Onboarding guide for the ShoutKit extension
 
 Welcome. This repository is the ShoutKit browser extension: search Radio Browser, play a station in
-the background, and save favorites. It used to play only SModcast Internet Radio; that stream is
-not part of the extension anymore.
+the background, and save favorites. It used to play only SModcast Internet Radio; that stream is not
+part of the extension anymore.
 
 ## Table of Contents
 
@@ -63,14 +63,17 @@ npm run build:watch
 
 ### Option 2: Dev Container Setup (10 minutes, recommended)
 
-If you have [Docker Desktop](https://www.docker.com/products/docker-desktop) and the VS Code [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers):
+If you have [Docker Desktop](https://www.docker.com/products/docker-desktop) and the VS Code
+[Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers):
 
 1. Open the repository in VS Code
-2. Click "Reopen in Container" when prompted (or use Command Palette: `Dev Containers: Reopen in Container`)
+2. Click "Reopen in Container" when prompted (or use Command Palette:
+   `Dev Containers: Reopen in Container`)
 3. Wait for the container to build and dependencies to install
 4. Everything is pre-configured and ready to go!
 
 **Benefits of Dev Container:**
+
 - Consistent environment across all developers
 - Pre-installed tools and extensions
 - No local Node.js installation conflicts
@@ -90,7 +93,8 @@ If you have [Docker Desktop](https://www.docker.com/products/docker-desktop) and
 
 ### Using Other Editors
 
-The project includes an `.editorconfig` file for consistent formatting across all editors. Install the EditorConfig plugin for your editor:
+The project includes an `.editorconfig` file for consistent formatting across all editors. Install
+the EditorConfig plugin for your editor:
 
 - **WebStorm/IntelliJ**: Built-in support
 - **Sublime Text**: Install EditorConfig package
@@ -112,7 +116,8 @@ cd shoutkit-browser-extension
 npm install
 ```
 
-This will install all development dependencies including TypeScript, Webpack, Oxlint, and testing tools.
+This will install all development dependencies including TypeScript, Webpack, Oxlint, and testing
+tools.
 
 ### 3. Build the Extension
 
@@ -180,6 +185,7 @@ All commands should complete successfully with no errors.
    - [`QUICK-REFERENCE.md`](QUICK-REFERENCE.md) - Quick command reference
 
 2. **Explore the code structure:**
+
    ```
    app/
    ├── manifest.json       # Extension configuration
@@ -187,7 +193,7 @@ All commands should complete successfully with no errors.
    │   └── background.ts   # Main logic (start here!)
    ├── images/            # Extension icons
    └── _locales/          # Translations
-   
+
    test/                  # Unit tests
    ```
 
@@ -215,9 +221,11 @@ npm run test:watch
 
 1. **Find an issue to work on:**
    - Look for issues labeled `good first issue`
-   - Check the [issue tracker](https://github.com/cascadiacollections/shoutkit-browser-extension/issues)
+   - Check the
+     [issue tracker](https://github.com/cascadiacollections/shoutkit-browser-extension/issues)
 
 2. **Create a feature branch:**
+
    ```bash
    git checkout -b feature/your-feature-name
    ```
@@ -250,6 +258,7 @@ npm run test:watch
 #### Common Issues
 
 **Build fails:**
+
 ```bash
 # Clean and reinstall
 npm run clean
@@ -258,12 +267,14 @@ npm run build
 ```
 
 **Extension not working:**
+
 - Check Chrome console for errors
 - Verify manifest.json is valid
 - Ensure background.js was generated in app/dist/
 - Try reloading the extension in chrome://extensions/
 
 **Tests failing:**
+
 ```bash
 # Update dependencies
 npm install
@@ -278,7 +289,9 @@ npm test
 ### Resources
 
 - **Documentation:** Check the docs in this repository
-- **GitHub Issues:** [Open an issue](https://github.com/cascadiacollections/shoutkit-browser-extension/issues) for bugs or questions
+- **GitHub Issues:**
+  [Open an issue](https://github.com/cascadiacollections/shoutkit-browser-extension/issues) for bugs
+  or questions
 - **GitHub Discussions:** Ask questions and share ideas
 - **Code Review:** All PRs receive detailed feedback
 

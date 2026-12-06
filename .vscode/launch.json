@@ -51,19 +51,13 @@
       "type": "node",
       "request": "launch",
       "program": "${workspaceFolder}/node_modules/.bin/mocha",
-      "args": [
-        "${workspaceFolder}/test/**/*.mjs",
-        "--timeout",
-        "10000"
-      ],
+      "args": ["${workspaceFolder}/test/**/*.mjs", "--timeout", "10000"],
       "env": {
         "NODE_OPTIONS": "--experimental-strip-types"
       },
       "console": "integratedTerminal",
       "internalConsoleOptions": "neverOpen",
-      "skipFiles": [
-        "<node_internals>/**"
-      ]
+      "skipFiles": ["<node_internals>/**"]
     }
   ]
 }

@@ -8,7 +8,8 @@
 
 - [ ] Bug fix (non-breaking change that fixes an issue)
 - [ ] New feature (non-breaking change that adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
+- [ ] Breaking change (fix or feature that would cause existing functionality to not work as
+      expected)
 - [ ] Documentation update
 - [ ] Code quality improvement (refactoring, formatting, etc.)
 - [ ] Dependency update
@@ -17,16 +18,15 @@
 
 <!-- List the specific changes made in this PR -->
 
-- 
-- 
-- 
+-
+-
+-
 
 ## Related Issues
 
 <!-- Link to related issues using #issue-number -->
 
-Fixes #
-Relates to #
+Fixes # Relates to #
 
 ## Testing Performed
 
@@ -43,11 +43,9 @@ Relates to #
 
 <!-- Describe specific test cases or scenarios you validated -->
 
-
 ## Screenshots
 
 <!-- If applicable, add screenshots to show the changes -->
-
 
 ## Checklist
 

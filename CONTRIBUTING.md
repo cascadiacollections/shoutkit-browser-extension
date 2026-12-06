@@ -1,7 +1,7 @@
 # Contributing to the ShoutKit extension
 
-Thank you for contributing to the ShoutKit browser extension. This document provides
-guidelines and information for contributors.
+Thank you for contributing to the ShoutKit browser extension. This document provides guidelines and
+information for contributors.
 
 ## Development Setup
 
@@ -11,7 +11,8 @@ guidelines and information for contributors.
 - npm >= 10.0.0
 - Git
 
-**New to the project?** Check out our [Onboarding Guide](ONBOARDING.md) for a comprehensive walkthrough!
+**New to the project?** Check out our [Onboarding Guide](ONBOARDING.md) for a comprehensive
+walkthrough!
 
 ### Getting Started
 
