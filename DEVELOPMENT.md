@@ -97,7 +97,8 @@ app/
 
 ### Key components
 
-- `radio-browser.ts` discovers Radio Browser mirrors and fails over. It does not hard-code one API host.
+- `radio-browser.ts` discovers Radio Browser mirrors and fails over. It does not hard-code one API
+  host.
 - `controller.ts` is the playback and favorites state machine. Tests drive it with fakes.
 - `audio-engine.ts` plays with `HTMLAudioElement` and reads one ICY metadata frame at a time.
 - On Chromium, `offscreen-player.ts` owns that audio element inside an offscreen document because a
@@ -118,9 +119,9 @@ app/
 
 ### Adding New Features
 
-1. Update the `background.ts` file
-2. Add corresponding tests in `test/test.mjs`
-3. Update the manifest.json if new permissions needed
+1. Change the relevant module in `app/scripts/`
+2. Add tests under `test/` (`shoutkit.test.mjs`, `lifecycle.test.mjs`, `popup.test.mjs`)
+3. Update both `app/manifest.json` and `app/manifest.firefox.json` if new permissions are needed
 4. Build and test in Chrome
 
 ### Debugging Issues
@@ -163,10 +164,11 @@ The workspace includes recommendations for:
 
 ### Update Extension Version
 
-1. Update version in `package.json`
-2. Update version in `app/manifest.json`
-3. Update `CHANGELOG.md`
-4. Build and test
+1. Update version in `package.json` and `package-lock.json`
+2. Update version in `app/manifest.json` and `app/manifest.firefox.json`
+3. Update `APP_VERSION` in `app/scripts/version.ts` and the User-Agent in `app/rules.json`
+4. Update `CHANGELOG.md`
+5. Build and test (a test fails if these versions disagree)
 
 ### Add New Dependencies
 
@@ -184,9 +186,10 @@ npm test
 npm run package
 ```
 
-This creates `extension.zip` with:
-- Minified production build (~4KB)
-- No source maps or TypeScript files
+This creates `shoutkit.zip` with:
+
+- Minified production build
+- No source maps, TypeScript files, or the Firefox manifest
 - manifest.json at the root (ready for Chrome installation)
 
 #### Option 2: Manual packaging
@@ -194,13 +197,13 @@ This creates `extension.zip` with:
 1. Run `npm run build`
 2. Navigate to `/app` folder and create zip:
    ```bash
-   cd app && zip -r ../extension.zip . -x "*.ts" "*.map" "scripts/*.ts"
+   cd app && zip -r ../shoutkit.zip . -x "*.ts" "*.map" "scripts/*.ts" "manifest.firefox.json"
    ```
-3. Share `extension.zip` for manual installation or submit to Chrome Web Store
+3. Share `shoutkit.zip` for manual installation
 
 #### Installing the packaged extension
 
-1. Unzip the `extension.zip` file
+1. Unzip the `shoutkit.zip` file
 2. Open Chrome and navigate to `chrome://extensions/`
 3. Enable "Developer mode"
 4. Click "Load unpacked" and select the extracted folder
@@ -209,7 +212,7 @@ This creates `extension.zip` with:
 
 ### Build Issues
 
-- Ensure Node.js 18+ is installed
+- Ensure Node.js 24 or newer is installed (`.nvmrc`)
 - Clear `node_modules` and reinstall: `npm run clean && npm install`
 - Check for TypeScript compilation errors
 

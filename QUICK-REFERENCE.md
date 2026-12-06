@@ -31,7 +31,7 @@ npm run pre-commit    # Format + lint + type-check + test
 
 # Production build
 npm run build         # Optimized build
-npm run package       # Create extension.zip
+npm run package       # Create shoutkit.zip
 ```
 
 ## 🧪 Testing in Chrome
@@ -39,7 +39,8 @@ npm run package       # Create extension.zip
 1. Open `chrome://extensions/`
 2. Enable "Developer mode"
 3. Click "Load unpacked" → Select `/app` folder
-4. Open the ShoutKit popup, pick a station, and press play. The icon click opens the popup; it does not start audio by itself.
+4. Open the ShoutKit popup, pick a station, and press play. The icon click opens the popup; it does
+   not start audio by itself.
 
 ## 🐛 Debugging
 
