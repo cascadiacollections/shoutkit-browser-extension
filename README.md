@@ -122,8 +122,9 @@ app/
 └── dist/                      # Webpack output (generated)
 ```
 
-Tests cover station mapping, Radio Browser failover, favorites, ICY titles, and the reconnect
-policy. They do not open a browser.
+Tests cover station mapping, Radio Browser failover, favorites, ICY titles, the reconnect policy,
+service-worker restarts, and the popup's request handling (against a small fake DOM). They do not
+open a browser.
 
 ## Privacy
 
