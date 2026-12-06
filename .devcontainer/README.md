@@ -27,7 +27,8 @@ If the automatic setup doesn't work:
 1. Open the Command Palette (Ctrl/Cmd + Shift + P)
 2. Run "Dev Containers: Reopen in Container"
 
-The container will automatically run `npm install && npm run build:dev` after creation and `npm run type-check` on each start to ensure your environment is healthy.
+The container will automatically run `npm install && npm run build:dev` after creation and
+`npm run type-check` on each start to ensure your environment is healthy.
 
 ## Benefits
 

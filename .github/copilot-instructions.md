@@ -27,9 +27,9 @@ page can construct `Audio`.
 ## Permissions
 
 Keep them minimal. Required: `storage`, `offscreen` (Chromium manifest only),
-`declarativeNetRequest` for the Radio Browser User-Agent, and
-`https://*.api.radio-browser.info/*`. Song titles use optional host permissions and must keep
-working if the user declines. No analytics, no API keys, no Shoutcast developer key.
+`declarativeNetRequest` for the Radio Browser User-Agent, and `https://*.api.radio-browser.info/*`.
+Song titles use optional host permissions and must keep working if the user declines. No analytics,
+no API keys, no Shoutcast developer key.
 
 ## Checks
 

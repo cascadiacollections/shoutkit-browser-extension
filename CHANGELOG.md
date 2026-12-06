@@ -31,9 +31,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The hard-coded S.I.R stream is not the default and is not an optional preset. Checked
   **2026-11-28**:
   - `GET https://broadcast.shoutcheap.com/proxy/willradio/stream` (the URL v1.4.3 played) returned
-    **HTTP 502 Bad Gateway**, `Server: cc-web/1.6.3`, `Content-Type: text/html`, `Content-Length:
-    117`, body `Sorry, an error occurred while attempting to load the requested page.` The same 502
-    was returned for `/proxy/willradio`, `/proxy/willradio/`, the `http://` URL, and with
+    **HTTP 502 Bad Gateway**, `Server: cc-web/1.6.3`, `Content-Type: text/html`,
+    `Content-Length: 117`, body
+    `Sorry, an error occurred while attempting to load the requested page.` The same 502 was
+    returned for `/proxy/willradio`, `/proxy/willradio/`, the `http://` URL, and with
     `Icy-MetaData: 1`. DNS for `broadcast.shoutcheap.com` resolved (`209.133.221.250`); `GET /` on
     that host returned 200 and redirected to a login page. The station proxy is what failed.
   - `https://www.smodcast.com/sir` still links to
