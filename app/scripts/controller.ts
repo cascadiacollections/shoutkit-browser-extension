@@ -16,6 +16,11 @@ export interface Player {
   stop: () => Promise<void>;
   setListener: (listener: PlayerListener | null) => void;
   refreshMetadata: () => void;
+  /**
+   * The stream URL that is audibly playing, or ''. On Chromium the offscreen
+   * document outlives a stopped service worker, so a restarted worker asks.
+   */
+  current?: () => Promise<string>;
 }
 
 export interface LibrarySnapshot {
@@ -66,6 +71,7 @@ export class ShoutKitController {
   #favorites: Station[] = [];
   #generation = 0;
   #resolvedUrl = '';
+  #ready: Promise<void> = Promise.resolve();
 
   constructor(deps: ShoutKitControllerDeps) {
     this.#directory = deps.directory;
@@ -97,10 +103,47 @@ export class ShoutKitController {
     });
   }
 
-  async start(): Promise<void> {
+  /**
+   * Load favorites and the last station. A woken service worker can receive a
+   * popup message or the keyboard command before this finishes, so every
+   * public action waits for it (see `ready`).
+   */
+  start(): Promise<void> {
+    const loading = this.#load();
+    this.#ready = loading.catch(() => undefined);
+    return loading;
+  }
+
+  /** Resolves once `start` has loaded storage, whether or not that failed. */
+  ready(): Promise<void> {
+    return this.#ready;
+  }
+
+  async #load(): Promise<void> {
     const library = await this.#store.load();
     this.#favorites = sanitizeStationList(library.favorites);
     const last = stationFromUnknown(library.lastStation);
+    let live = '';
+    if (this.#player.current) {
+      live = await this.#player.current().catch(() => '');
+    }
+    if (live && last) {
+      // The worker restarted while the offscreen document kept playing.
+      this.#resolvedUrl = live;
+      this.#set({
+        phase: 'playing',
+        station: { ...last, streamUrl: live },
+        trackTitle: '',
+        trackArtist: '',
+        retryCount: 0,
+        statusText: 'Live',
+      });
+      return;
+    }
+    if (live) {
+      // Audio with no station to show cannot be stopped from the popup.
+      await this.#player.stop().catch(() => undefined);
+    }
     this.#set({
       phase: 'idle',
       station: last,
@@ -135,6 +178,7 @@ export class ShoutKitController {
   }
 
   async play(station: Station): Promise<void> {
+    await this.#ready;
     const safe = stationFromUnknown(station);
     if (!safe) {
       this.#set({
@@ -158,6 +202,7 @@ export class ShoutKitController {
   }
 
   async stop(): Promise<void> {
+    await this.#ready;
     this.#generation += 1;
     this.#resolvedUrl = '';
     await this.#player.stop();
@@ -171,6 +216,7 @@ export class ShoutKitController {
   }
 
   async toggle(): Promise<void> {
+    await this.#ready;
     if (
       this.#snapshot.phase === 'playing' ||
       this.#snapshot.phase === 'connecting'
@@ -186,6 +232,7 @@ export class ShoutKitController {
   }
 
   async toggleFavorite(station: Station): Promise<Station[]> {
+    await this.#ready;
     const safe = stationFromUnknown(station);
     if (!safe) {
       return this.favorites();

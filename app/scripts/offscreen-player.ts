@@ -19,6 +19,8 @@ export class OffscreenPlayer implements Player {
   #request = 0;
   #creating: Promise<void> | null = null;
   #tail: Promise<unknown> = Promise.resolve();
+  /** Bumped by every stop, so a play queued before it never starts. */
+  #stops = 0;
 
   constructor() {
     chrome.runtime.onMessage.addListener(message => {
@@ -63,11 +65,42 @@ export class OffscreenPlayer implements Player {
   }
 
   play(url: string): Promise<void> {
-    return this.#enqueue(() => this.#play(url));
+    const stops = this.#stops;
+    return this.#enqueue(() => this.#play(url, stops));
   }
 
+  /**
+   * Stop must not queue behind a play that is still waiting for the stream:
+   * that wait can last until the 20s timeout. Cancel it now, then close the
+   * document in order.
+   */
   stop(): Promise<void> {
+    this.#stops += 1;
+    this.#rejectPending(this.#pending?.request ?? -1, new Error('stopped'));
     return this.#enqueue(() => this.#stop());
+  }
+
+  async current(): Promise<string> {
+    if (
+      !chrome.offscreen ||
+      typeof chrome.offscreen.hasDocument !== 'function' ||
+      !(await chrome.offscreen.hasDocument())
+    ) {
+      return '';
+    }
+    try {
+      const response: unknown = await chrome.runtime.sendMessage({
+        target: 'offscreen',
+        type: 'status',
+      });
+      if (response && typeof response === 'object') {
+        const url = (response as Record<string, unknown>)['url'];
+        return typeof url === 'string' ? url : '';
+      }
+    } catch {
+      return '';
+    }
+    return '';
   }
 
   refreshMetadata(): void {
@@ -76,9 +109,15 @@ export class OffscreenPlayer implements Player {
       .catch(() => undefined);
   }
 
-  async #play(url: string): Promise<void> {
+  async #play(url: string, stops: number): Promise<void> {
+    if (stops !== this.#stops) {
+      throw new Error('stopped');
+    }
     const request = ++this.#request;
     await this.#ensure();
+    if (stops !== this.#stops) {
+      throw new Error('stopped');
+    }
     const result = new Promise<void>((resolve, reject) => {
       this.#pending = { request, resolve, reject };
     });

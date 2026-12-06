@@ -30,9 +30,16 @@ function startOffscreen(): void {
     },
   });
 
-  chrome.runtime.onMessage.addListener(message => {
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || message.target !== 'offscreen') {
       return undefined;
+    }
+    if (message.type === 'status') {
+      // A restarted service worker asks what is still playing.
+      void engine.current().then(url => {
+        sendResponse({ url });
+      });
+      return true;
     }
     if (message.type === 'play' && typeof message.url === 'string') {
       const request = message.request;

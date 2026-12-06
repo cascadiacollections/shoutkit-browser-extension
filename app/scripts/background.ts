@@ -111,6 +111,8 @@ function startBackground(): void {
     message: Record<string, unknown>
   ): Promise<ExtensionResponse> => {
     const type = message['type'];
+    // A popup can wake the worker; answer from loaded storage, not defaults.
+    await controller.ready();
     try {
       if (type === 'snapshot') {
         return reply();

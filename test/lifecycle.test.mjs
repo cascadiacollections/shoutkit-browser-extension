@@ -1,0 +1,440 @@
+import { expect } from 'chai';
+
+import { DomAudioPlayer } from '../app/scripts/audio-engine.ts';
+import { ShoutKitController } from '../app/scripts/controller.ts';
+import { OffscreenPlayer } from '../app/scripts/offscreen-player.ts';
+
+const station = {
+  id: '595687e1-9fa0-49d7-8cb7-d6ed63f6d8b3',
+  name: 'Example FM',
+  streamUrl: 'https://example.com/live.mp3',
+  favicon: '',
+  countryCode: 'US',
+  tags: 'jazz',
+  codec: 'MP3',
+  bitrate: 128,
+};
+
+const other = {
+  ...station,
+  id: '11111111-2222-3333-4444-555555555555',
+  name: 'Other FM',
+  streamUrl: 'https://example.org/other.mp3',
+};
+
+const directory = {
+  search: async () => [],
+  topStations: async () => [],
+  stationsByTag: async () => [],
+  resolveStream: async value => value,
+};
+
+function delay(ms) {
+  return new Promise(resolve => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** Resolves to 'done' if `promise` settles within `ms`, else 'blocked'. */
+function settlesWithin(promise, ms) {
+  return Promise.race([
+    promise.then(
+      () => 'done',
+      () => 'done'
+    ),
+    delay(ms).then(() => 'blocked'),
+  ]);
+}
+
+function gate() {
+  let open = () => {};
+  const opened = new Promise(resolve => {
+    open = resolve;
+  });
+  return { opened, open };
+}
+
+/** A store whose first load waits, like chrome.storage after a worker wakes. */
+function slowStore(initial, until) {
+  const saved = { ...initial };
+  return {
+    saved,
+    async load() {
+      await until;
+      return { favorites: saved.favorites, lastStation: saved.lastStation };
+    },
+    async save(library) {
+      saved.favorites = library.favorites;
+      saved.lastStation = library.lastStation;
+    },
+  };
+}
+
+function recordingPlayer(currentUrl = '') {
+  const player = {
+    urls: [],
+    stopped: 0,
+    listener: null,
+    setListener(listener) {
+      player.listener = listener;
+    },
+    async play(url) {
+      player.urls.push(url);
+    },
+    async stop() {
+      player.stopped += 1;
+    },
+    async current() {
+      return currentUrl;
+    },
+    refreshMetadata() {},
+  };
+  return player;
+}
+
+/** Just enough of `chrome` for OffscreenPlayer and background.ts. */
+function fakeChrome({ documentOpen = false, statusUrl = '', storage = {} }) {
+  const env = {
+    documentOpen,
+    sent: [],
+    listeners: [],
+    commandListeners: [],
+    badges: [],
+    popupsOpened: 0,
+    storageGate: Promise.resolve(),
+    storage: { ...storage },
+  };
+  env.chrome = {
+    runtime: {
+      onMessage: {
+        addListener: listener => {
+          env.listeners.push(listener);
+        },
+      },
+      sendMessage: async message => {
+        env.sent.push(message);
+        if (message?.target === 'offscreen' && message.type === 'status') {
+          return env.documentOpen ? { url: statusUrl } : undefined;
+        }
+        return undefined;
+      },
+    },
+    offscreen: {
+      hasDocument: async () => env.documentOpen,
+      createDocument: async () => {
+        env.documentOpen = true;
+      },
+      closeDocument: async () => {
+        env.documentOpen = false;
+      },
+    },
+    storage: {
+      local: {
+        get: async keys => {
+          await env.storageGate;
+          const out = {};
+          for (const key of keys) {
+            if (key in env.storage) {
+              out[key] = env.storage[key];
+            }
+          }
+          return out;
+        },
+        set: async values => {
+          Object.assign(env.storage, values);
+        },
+      },
+    },
+    action: {
+      setBadgeText: async ({ text }) => {
+        env.badges.push(text);
+      },
+      setBadgeBackgroundColor: async () => {},
+      setTitle: async () => {},
+      openPopup: async () => {
+        env.popupsOpened += 1;
+      },
+    },
+    commands: {
+      onCommand: {
+        addListener: listener => {
+          env.commandListeners.push(listener);
+        },
+      },
+    },
+  };
+  return env;
+}
+
+/** An audio element whose play() waits until the test lets it start. */
+class FakeAudio {
+  static instances = [];
+  static autoplay = false;
+
+  constructor() {
+    this.paused = true;
+    this.src = '';
+    this.preload = '';
+    this.events = {};
+    this.pending = null;
+    FakeAudio.instances.push(this);
+  }
+
+  addEventListener(type, listener) {
+    (this.events[type] ??= []).push(listener);
+  }
+
+  setAttribute() {}
+
+  removeAttribute(name) {
+    if (name === 'src') {
+      this.src = '';
+    }
+  }
+
+  load() {}
+
+  play() {
+    this.paused = false;
+    return new Promise((resolve, reject) => {
+      this.pending = { resolve, reject };
+      if (FakeAudio.autoplay) {
+        this.pending = null;
+        resolve();
+      }
+    });
+  }
+
+  pause() {
+    this.paused = true;
+    const pending = this.pending;
+    this.pending = null;
+    if (pending) {
+      const error = new Error(
+        'The play() request was interrupted by a call to pause().'
+      );
+      error.name = 'AbortError';
+      pending.reject(error);
+    }
+  }
+}
+
+describe('playback lifecycle', function () {
+  let savedChrome;
+  let savedAudio;
+
+  beforeEach(function () {
+    savedChrome = globalThis.chrome;
+    savedAudio = globalThis.Audio;
+    FakeAudio.instances = [];
+    FakeAudio.autoplay = false;
+  });
+
+  afterEach(function () {
+    globalThis.chrome = savedChrome;
+    globalThis.Audio = savedAudio;
+  });
+
+  describe('controller before storage has loaded', function () {
+    it('plays the last station when the shortcut wakes the worker', async function () {
+      const loaded = gate();
+      const player = recordingPlayer();
+      const controller = new ShoutKitController({
+        directory,
+        player,
+        store: slowStore(
+          { favorites: [], lastStation: station },
+          loaded.opened
+        ),
+        sleep: async () => {},
+      });
+      const starting = controller.start();
+      const toggled = controller.toggle();
+      loaded.open();
+      await starting;
+      await toggled;
+      expect(player.urls).to.deep.equal([station.streamUrl]);
+      expect(controller.snapshot().phase).to.equal('playing');
+    });
+
+    it('does not overwrite stored favorites with a save made before the load', async function () {
+      const loaded = gate();
+      const store = slowStore(
+        { favorites: [station], lastStation: null },
+        loaded.opened
+      );
+      const controller = new ShoutKitController({
+        directory,
+        player: recordingPlayer(),
+        store,
+        sleep: async () => {},
+      });
+      const starting = controller.start();
+      const saving = controller.toggleFavorite(other);
+      loaded.open();
+      await starting;
+      await saving;
+      expect(store.saved.favorites.map(item => item.id)).to.deep.equal([
+        other.id,
+        station.id,
+      ]);
+      expect(controller.favorites().map(item => item.id)).to.deep.equal([
+        other.id,
+        station.id,
+      ]);
+    });
+  });
+
+  describe('worker restart while audio keeps playing', function () {
+    it('reports the station that is still playing and lets toggle stop it', async function () {
+      const player = recordingPlayer(station.streamUrl);
+      const controller = new ShoutKitController({
+        directory,
+        player,
+        store: slowStore(
+          { favorites: [], lastStation: station },
+          Promise.resolve()
+        ),
+        sleep: async () => {},
+      });
+      await controller.start();
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(station.id);
+      await controller.toggle();
+      expect(player.stopped).to.equal(1);
+      expect(player.urls).to.deep.equal([]);
+      expect(controller.snapshot().phase).to.equal('idle');
+    });
+
+    it('asks an open offscreen document what it is playing', async function () {
+      const env = fakeChrome({
+        documentOpen: true,
+        statusUrl: station.streamUrl,
+      });
+      globalThis.chrome = env.chrome;
+      const player = new OffscreenPlayer();
+      expect(await player.current()).to.equal(station.streamUrl);
+
+      env.documentOpen = false;
+      expect(await player.current()).to.equal('');
+    });
+
+    it('answers a status request from the offscreen document', async function () {
+      const env = fakeChrome({});
+      globalThis.chrome = env.chrome;
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      await import('../app/scripts/offscreen.ts');
+      const listener = env.listeners.at(-1);
+      const status = () =>
+        new Promise(resolve => {
+          const async = listener(
+            { target: 'offscreen', type: 'status' },
+            {},
+            resolve
+          );
+          expect(async).to.equal(true);
+        });
+      try {
+        expect(await status()).to.deep.equal({ url: '' });
+        listener({
+          target: 'offscreen',
+          type: 'play',
+          url: station.streamUrl,
+          request: 1,
+        });
+        await delay(0);
+        expect(await status()).to.deep.equal({ url: station.streamUrl });
+      } finally {
+        // Also cancels the ICY title timer the play armed.
+        listener({ target: 'offscreen', type: 'stop' });
+        await delay(0);
+      }
+      expect(await status()).to.deep.equal({ url: '' });
+    });
+
+    it('restores a playing snapshot and badge in a restarted background', async function () {
+      const env = fakeChrome({
+        documentOpen: true,
+        statusUrl: station.streamUrl,
+        storage: { favorites: [station], lastStation: station },
+      });
+      const loaded = gate();
+      env.storageGate = loaded.opened;
+      globalThis.chrome = env.chrome;
+      globalThis.Audio = undefined;
+      await import('../app/scripts/background.ts');
+      // The controller's listener is the one that takes sendResponse.
+      const listener = env.listeners.find(item => item.length === 3);
+      let response = null;
+      const handled = listener(
+        { target: 'controller', type: 'snapshot' },
+        {},
+        value => {
+          response = value;
+        }
+      );
+      expect(handled).to.equal(true);
+      loaded.open();
+      for (let tries = 0; tries < 50 && !response; tries += 1) {
+        await delay(0);
+      }
+      expect(response.snapshot.phase).to.equal('playing');
+      expect(response.snapshot.station.id).to.equal(station.id);
+      expect(response.favorites).to.have.length(1);
+      expect(env.badges.at(-1)).to.equal('ON');
+
+      env.commandListeners[0]('toggle-playback');
+      for (let tries = 0; tries < 50 && env.documentOpen; tries += 1) {
+        await delay(0);
+      }
+      expect(env.sent.some(message => message.type === 'stop')).to.equal(true);
+      expect(env.documentOpen).to.equal(false);
+      expect(env.popupsOpened).to.equal(0);
+    });
+  });
+
+  describe('stop while a stream is still connecting', function () {
+    it('does not wait for the offscreen document to answer the play', async function () {
+      const env = fakeChrome({ documentOpen: true });
+      globalThis.chrome = env.chrome;
+      const player = new OffscreenPlayer();
+      const playing = player.play(station.streamUrl).catch(() => 'cancelled');
+      for (let tries = 0; tries < 20; tries += 1) {
+        if (env.sent.some(message => message.type === 'play')) {
+          break;
+        }
+        await delay(0);
+      }
+      expect(await settlesWithin(player.stop(), 200)).to.equal('done');
+      expect(await settlesWithin(playing, 200)).to.equal('done');
+      expect(env.documentOpen).to.equal(false);
+    });
+
+    it('pauses the audio element instead of waiting for play() to start', async function () {
+      globalThis.Audio = FakeAudio;
+      const player = new DomAudioPlayer();
+      const playing = player.play(station.streamUrl).catch(() => 'cancelled');
+      await delay(0);
+      const audio = FakeAudio.instances[0];
+      expect(audio.paused).to.equal(false);
+      expect(await settlesWithin(player.stop(), 200)).to.equal('done');
+      expect(audio.paused).to.equal(true);
+      expect(await settlesWithin(playing, 200)).to.equal('done');
+      expect(await player.current()).to.equal('');
+    });
+
+    it('does not start a play that was queued before the stop', async function () {
+      globalThis.Audio = FakeAudio;
+      const player = new DomAudioPlayer();
+      const first = player.play(station.streamUrl).catch(() => undefined);
+      const second = player.play(other.streamUrl).catch(() => undefined);
+      await delay(0);
+      await settlesWithin(player.stop(), 200);
+      await settlesWithin(Promise.all([first, second]), 200);
+      const audio = FakeAudio.instances[0];
+      expect(audio.paused).to.equal(true);
+      expect(await player.current()).to.equal('');
+    });
+  });
+});

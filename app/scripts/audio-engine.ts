@@ -20,19 +20,40 @@ export class DomAudioPlayer implements Player {
   #sniffAbort: AbortController | null = null;
   #sniffFailures = 0;
   #tail: Promise<unknown> = Promise.resolve();
+  /** True once play() resolved, until a stop, error, or end. */
+  #live = false;
+  /** Bumped by every stop, so a play queued before it never starts. */
+  #stops = 0;
 
   setListener(listener: PlayerListener | null): void {
     this.#listener = listener;
   }
 
   play(url: string): Promise<void> {
-    return this.#enqueue(() => this.#play(url));
+    const stops = this.#stops;
+    return this.#enqueue(() => {
+      if (stops !== this.#stops) {
+        return Promise.resolve();
+      }
+      return this.#play(url);
+    });
   }
 
+  /**
+   * Halt now rather than queue behind a play(): `audio.play()` does not settle
+   * until the stream starts, which a slow or dead station can delay for a long
+   * time. Pausing also rejects that pending play().
+   */
   stop(): Promise<void> {
+    this.#stops += 1;
+    this.#halt();
     return this.#enqueue(() => {
       this.#halt();
     });
+  }
+
+  current(): Promise<string> {
+    return Promise.resolve(this.#live ? this.#url : '');
   }
 
   refreshMetadata(): void {
@@ -66,12 +87,14 @@ export class DomAudioPlayer implements Player {
       this.#halt();
       return;
     }
+    this.#live = true;
     this.#armSniff(url, token, FIRST_SNIFF_MS);
   }
 
   #halt(): void {
     this.#token += 1;
     this.#intentional = true;
+    this.#live = false;
     this.#url = '';
     this.#cancelSniff();
     const audio = this.#audio;
@@ -102,6 +125,7 @@ export class DomAudioPlayer implements Player {
         if (token !== this.#token || this.#intentional) {
           return;
         }
+        this.#live = false;
         this.#listener?.unexpectedStop('error');
       });
     });
@@ -109,6 +133,7 @@ export class DomAudioPlayer implements Player {
       if (this.#intentional || !this.#url) {
         return;
       }
+      this.#live = false;
       this.#listener?.unexpectedStop('ended');
     });
     this.#audio = audio;
