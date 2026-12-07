@@ -34,8 +34,8 @@
     "serialize-javascript": "7.1.4",
     "sinon": "^22.1.0",
     "sinon-chrome": "3.0.1",
-    "ts-loader": "9.6.2",
-    "typescript": "^5.9.3",
+    "ts-loader": "10.0.0-rc.1",
+    "typescript": "7.1.1-rc",
     "webpack": "5.113.0",
     "webpack-cli": "7.3.1"
   },

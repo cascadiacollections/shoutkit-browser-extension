@@ -20,9 +20,11 @@ updates:
     target-branch: "main"
     versioning-strategy: "increase"
     ignore:
-      # TypeScript 7.x is the preview native port; ts-loader does not support
-      # it yet. Stay on the stable 5.x line. Type-aware linting uses
-      # oxlint-tsgolint, which does not change the compiler.
+      # Pinned to the TypeScript 7.1 release candidate (7.1.1-rc). ts-loader
+      # 10.0.0-rc.1 is the loader that speaks the 7.1 native API. Bump both
+      # to their stable releases when TypeScript 7.1.x ships. Later majors
+      # stay ignored until that loader supports them. oxlint-tsgolint embeds
+      # its own TypeScript and is not this package.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
     groups:

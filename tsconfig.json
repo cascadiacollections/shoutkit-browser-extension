@@ -8,6 +8,10 @@
     "rootDir": "./app",
     "strict": true,
     "esModuleInterop": true,
+    // TypeScript 6+ does not auto-include every @types package (the 7.x default
+    // is []). chrome-types is not an @types package; the triple-slash references
+    // in the extension scripts pull it in.
+    "types": [],
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "declaration": true,
