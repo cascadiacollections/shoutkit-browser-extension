@@ -9,9 +9,15 @@ function isSeparator(character: string): boolean {
   return character === ';' || character === ',' || /\s/.test(character);
 }
 
+// What may follow the quote that ends a value: the end of the block, a `;`
+// (ICY's field terminator), or a comma that starts the next `key=` field.
+// Any space or comma used to count, so `Guns N' Roses` and `Rock 'n' Roll`
+// ended at the apostrophe and the whole block was thrown away.
+const VALUE_END = /\s*(?:;|$|,\s*[A-Za-z0-9_]+\s*=)/y;
+
 /**
  * Index of the quote that ends a value. An apostrophe inside a title
- * (`Don't Stop`) is kept because it is not followed by a field break.
+ * (`Don't Stop`, `Guns N' Roses`) is kept because no field break follows it.
  */
 function findClosingQuote(text: string, from: number, quote: string): number {
   let search = from;
@@ -20,8 +26,8 @@ function findClosingQuote(text: string, from: number, quote: string): number {
     if (index === -1) {
       return -1;
     }
-    const after = text.charAt(index + 1);
-    if (after === '' || isSeparator(after)) {
+    VALUE_END.lastIndex = index + 1;
+    if (VALUE_END.test(text)) {
       return index;
     }
     search = index + 1;
@@ -40,6 +46,11 @@ function splitFields(raw: string): Record<string, string> | null {
       break;
     }
     const equals = raw.indexOf('=', cursor);
+    if (equals === -1 && Object.keys(fields).length > 0) {
+      // Trailing text after the last field (`StreamTitle='…';x`): keep
+      // what was read.
+      break;
+    }
     if (equals <= cursor) {
       return null;
     }
@@ -190,6 +201,9 @@ export async function sniffIcyTitle(
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
+  // `needed` is at most metaint + 1 + 255 * 16, so this loop is bounded. A
+  // cap on `received` used to be checked before it, and one large read that
+  // already held the whole frame was refused.
   const pullUntil = async (needed: number): Promise<Uint8Array | null> => {
     while (received < needed) {
       const next = await reader.read();
@@ -198,9 +212,6 @@ export async function sniffIcyTitle(
       }
       chunks.push(next.value);
       received += next.value.length;
-      if (received > MAX_METAINT + 4080) {
-        return null;
-      }
     }
     return concatChunks(chunks, received);
   };
