@@ -300,6 +300,26 @@ describe('ShoutKit extension', function () {
       });
     });
 
+    it('keeps apostrophes followed by a space or comma', function () {
+      expect(
+        parseIcyMetadataBlock(
+          "StreamTitle='Guns N' Roses - Paradise City';StreamUrl='';"
+        )
+      ).to.deep.equal({ title: 'Paradise City', artist: "Guns N' Roses" });
+      expect(
+        parseIcyMetadataBlock("StreamTitle='Rock 'n' Roll';")
+      ).to.deep.equal({
+        title: "Rock 'n' Roll",
+        artist: '',
+      });
+      expect(
+        parseIcyMetadataBlock("StreamTitle='Rockin', Rollin' - X';")
+      ).to.deep.equal({ title: 'X', artist: "Rockin', Rollin'" });
+      expect(
+        parseIcyMetadataBlock("StreamTitle='Ada - Night Drive';x")
+      ).to.deep.equal({ title: 'Night Drive', artist: 'Ada' });
+    });
+
     it('reads split title and artist pairs', function () {
       expect(
         parseIcyMetadataBlock('title="Night Drive",artist="Ada"')
@@ -346,6 +366,30 @@ describe('ShoutKit extension', function () {
           headers: { 'icy-metaint': '8' },
         });
       };
+      const track = await sniffIcyTitle(
+        'https://example.com/live.mp3',
+        fetchImpl
+      );
+      expect(track).to.deep.equal({ title: 'Night Drive', artist: 'Ada' });
+    });
+
+    it('sniffs a title delivered in one read larger than the frame', async function () {
+      const metaint = 60000;
+      const meta = new TextEncoder().encode("StreamTitle='Ada - Night Drive';");
+      const blocks = Math.ceil(meta.length / 16);
+      const body = new Uint8Array(70000);
+      body[metaint] = blocks;
+      body.set(meta, metaint + 1);
+      const fetchImpl = async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(body);
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { 'icy-metaint': String(metaint) } }
+        );
       const track = await sniffIcyTitle(
         'https://example.com/live.mp3',
         fetchImpl
