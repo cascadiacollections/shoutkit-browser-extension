@@ -4,7 +4,11 @@ import { join } from 'node:path';
 
 import { badgeFor } from '../app/scripts/badge.ts';
 import { ShoutKitController } from '../app/scripts/controller.ts';
-import { isFavorite, toggleFavorite } from '../app/scripts/favorites.ts';
+import {
+  isFavorite,
+  sanitizeStationList,
+  toggleFavorite,
+} from '../app/scripts/favorites.ts';
 import {
   extractIcyMetadata,
   parseIcyMetadataBlock,
@@ -214,6 +218,30 @@ describe('ShoutKit extension', function () {
           favicon: 'http://insecure.example/a.png',
         }).favicon
       ).to.equal('');
+    });
+
+    it('keeps a mapped station unchanged when favorites reload it', function () {
+      // "ß" upper-cases to "SS": capping before upper-casing let the code
+      // reach 16 characters, and the reload cut it to 8.
+      const german = mapStation({
+        stationuuid: station.id,
+        name: 'Example FM',
+        url_resolved: 'https://example.com/live.mp3',
+        countrycode: 'ßßßßßßßß',
+      });
+      expect(german.countryCode.length).to.be.at.most(8);
+      expect(sanitizeStationList([german])).to.deep.equal([german]);
+
+      // Spaces are percent-encoded on normalization, so a favicon under the
+      // 500-character cap could come out over it and be truncated on reload.
+      const longIcon = mapStation({
+        stationuuid: station.id,
+        name: 'Example FM',
+        url_resolved: 'https://example.com/live.mp3',
+        favicon: `https://example.com/${'a b'.repeat(150)}`,
+      });
+      expect(longIcon.favicon).to.equal('');
+      expect(sanitizeStationList([longIcon])).to.deep.equal([longIcon]);
     });
   });
 
