@@ -47,6 +47,10 @@ function text(value: unknown, max: number): string {
   return value.trim().slice(0, max);
 }
 
+function upper(value: unknown): unknown {
+  return typeof value === 'string' ? value.toUpperCase() : value;
+}
+
 function bitrateOf(value: unknown): number {
   const number = typeof value === 'number' ? value : Number.NaN;
   if (!Number.isFinite(number) || number <= 0) {
@@ -62,7 +66,13 @@ function httpsUrl(value: unknown): string {
   }
   try {
     const url = new URL(raw);
-    return url.protocol === 'https:' ? url.toString() : '';
+    const normalized = url.toString();
+    // Normalizing percent-encodes spaces and the like, so the result can be
+    // longer than the input. Over the cap, the next load would truncate it
+    // to a different URL; drop it instead.
+    return url.protocol === 'https:' && normalized.length <= 500
+      ? normalized
+      : '';
   } catch {
     return '';
   }
@@ -87,7 +97,9 @@ export function stationFromUnknown(value: unknown): Station | null {
     name,
     streamUrl,
     favicon: httpsUrl(raw['favicon']),
-    countryCode: text(raw['countryCode'], 8).toUpperCase(),
+    // Upper-case before the cap: "ß" becomes "SS", so capping first let the
+    // code grow past 8 and change again on the next load.
+    countryCode: text(upper(raw['countryCode']), 8),
     tags: text(raw['tags'], 300),
     codec: text(raw['codec'], 20),
     bitrate: bitrateOf(raw['bitrate']),
