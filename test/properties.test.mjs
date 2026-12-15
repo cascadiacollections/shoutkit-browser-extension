@@ -7,8 +7,10 @@ import fc from 'fast-check';
 
 import { sanitizeStationList } from '../app/scripts/favorites.ts';
 import {
+  decodeIcyText,
   extractIcyMetadata,
   parseIcyMetadataBlock,
+  sniffIcyTitle,
 } from '../app/scripts/icy.ts';
 import {
   parseServerList,
@@ -125,6 +127,284 @@ describe('properties', function () {
             expect(metaint + 1 + announced).to.be.at.most(buffer.length);
           }
         )
+      );
+    });
+  });
+
+  describe('ICY dialects', () => {
+    // Field values with none of the characters that delimit them.
+    const value = words
+      .map(s => s.replace(/,/g, '').trim())
+      .filter(s => s.length > 0 && !` ${s} `.includes(' - '));
+    const keys = [
+      'StreamTitle',
+      'StreamUrl',
+      'text',
+      'title',
+      'artist',
+      'song_spot',
+      'length',
+      'amgTrackId',
+    ];
+    const block = fc
+      .uniqueArray(
+        fc.record({
+          key: fc.constantFrom(...keys),
+          artist: fc.option(value, { nil: '' }),
+          title: value,
+          quote: fc.constantFrom("'", '"', ''),
+        }),
+        {
+          selector: field => field.key.toLowerCase(),
+          minLength: 1,
+          maxLength: 5,
+        }
+      )
+      // One field with a key that means nothing alone is read as text, like
+      // `E=MC² - Song`.
+      .filter(
+        fields =>
+          fields.length > 1 ||
+          !['song_spot', 'length', 'amgtrackid'].includes(
+            fields[0].key.toLowerCase()
+          )
+      )
+      .chain(fields =>
+        fc.record({
+          fields: fc.constant(fields),
+          // An unquoted value runs to the next `;` or `,` field break, so a
+          // bare space only separates quoted fields.
+          separator: fields.some(field => field.quote === '')
+            ? fc.constantFrom(';', ',', '; ', ', ')
+            : fc.constantFrom(';', ',', ' ', '; ', ', '),
+          end: fc.constantFrom('', ';'),
+        })
+      );
+
+    function valueOf(field) {
+      const combined = ['streamtitle', 'text'].includes(
+        field.key.toLowerCase()
+      );
+      return combined && field.artist
+        ? `${field.artist} - ${field.title}`
+        : field.title;
+    }
+
+    /** What ShoutKit's Android and iOS parsers make of the same block. */
+    function expected(fields) {
+      const byKey = new Map(
+        fields.map(field => [field.key.toLowerCase(), field])
+      );
+      const combined = byKey.get('streamtitle') ?? byKey.get('text');
+      if (combined) {
+        return combined.artist
+          ? { title: combined.title, artist: combined.artist }
+          : { title: combined.title, artist: '' };
+      }
+      if (byKey.has('title') || byKey.has('artist')) {
+        return {
+          title: byKey.has('title') ? valueOf(byKey.get('title')) : '',
+          artist: byKey.has('artist') ? valueOf(byKey.get('artist')) : '',
+        };
+      }
+      return null;
+    }
+
+    it('reads the title from any mix of fields, quotes and separators', () => {
+      assert(
+        fc.property(block, ({ fields, separator, end }) => {
+          const raw =
+            fields
+              .map(
+                field =>
+                  `${field.key}=${field.quote}${valueOf(field)}${field.quote}`
+              )
+              .join(separator) + end;
+          expect(parseIcyMetadataBlock(raw)).to.deep.equal(expected(fields));
+        })
+      );
+    });
+
+    it('reads a cue block nested in StreamTitle behind an empty artist', () => {
+      assert(
+        fc.property(words, fc.option(words, { nil: '' }), (title, artist) => {
+          const text = artist ? `${artist} - ${title}` : title;
+          const raw = `StreamTitle=' - text="${text}" amgTrackId="1"';`;
+          expect(parseIcyMetadataBlock(raw)).to.deep.equal({ title, artist });
+        })
+      );
+    });
+
+    it('finishes quickly on deeply nested or repetitive blocks', () => {
+      assert(
+        fc.property(
+          fc.integer({ min: 1, max: 400 }),
+          fc.constantFrom(
+            "StreamTitle=' - ",
+            'text="',
+            "a='",
+            ' - ',
+            "';",
+            '=',
+            "'"
+          ),
+          (count, piece) => {
+            const started = performance.now();
+            const track = parseIcyMetadataBlock(piece.repeat(count));
+            expect(performance.now() - started).to.be.below(250);
+            if (track) {
+              expect(track.title || track.artist).to.not.equal('');
+            }
+          }
+        )
+      );
+    });
+
+    it('decodes valid UTF-8 unchanged and never throws on other bytes', () => {
+      assert(
+        fc.property(fc.string({ maxLength: 120, unit: 'grapheme' }), text => {
+          expect(decodeIcyText(new TextEncoder().encode(text))).to.equal(text);
+        })
+      );
+      assert(
+        fc.property(fc.uint8Array({ maxLength: 300 }), bytes => {
+          const text = decodeIcyText(bytes);
+          expect(text.length > 0).to.equal(bytes.length > 0);
+        })
+      );
+    });
+
+    it('decodes Latin-1 text that is not valid UTF-8 as Latin-1', () => {
+      const latin1 = fc.string({
+        unit: fc
+          .oneof(
+            fc.integer({ min: 0x20, max: 0x7e }),
+            fc.integer({ min: 0xa0, max: 0xff })
+          )
+          .map(code => String.fromCharCode(code)),
+        minLength: 1,
+        maxLength: 60,
+      });
+      assert(
+        fc.property(latin1, text => {
+          const bytes = Uint8Array.from(text, c => c.charCodeAt(0));
+          let utf8 = true;
+          try {
+            new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          } catch {
+            utf8 = false;
+          }
+          fc.pre(!utf8);
+          expect(decodeIcyText(bytes)).to.equal(text);
+        })
+      );
+    });
+  });
+
+  describe('ICY sniffing', () => {
+    function streamOf(bytes, cuts) {
+      const points = [
+        ...new Set(cuts.map(cut => cut % (bytes.length + 1))),
+      ].sort((a, b) => a - b);
+      return new ReadableStream({
+        start(controller) {
+          let from = 0;
+          for (const point of [...points, bytes.length]) {
+            if (point > from) {
+              controller.enqueue(bytes.slice(from, point));
+              from = point;
+            }
+          }
+          controller.close();
+        },
+      });
+    }
+
+    it('reads the same title however the stream is chunked or cut short', async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 3000 }),
+          fc.uint8Array({ minLength: 0, maxLength: 200 }),
+          fc.uint8Array({ maxLength: 300 }),
+          fc.array(fc.nat(), { maxLength: 8 }),
+          fc.option(fc.nat(), { nil: undefined }),
+          async (metaint, metadata, tail, cuts, truncate) => {
+            const blocks = Math.ceil(metadata.length / 16);
+            const full = new Uint8Array(
+              metaint + 1 + blocks * 16 + tail.length
+            );
+            full[metaint] = blocks;
+            full.set(metadata, metaint + 1);
+            full.set(tail, metaint + 1 + blocks * 16);
+            const body =
+              truncate === undefined
+                ? full
+                : full.slice(0, truncate % (full.length + 1));
+            let cancelled = false;
+            const fetchImpl = async () => {
+              const stream = streamOf(body, cuts);
+              const reader = stream.getReader();
+              return new Response(
+                new ReadableStream({
+                  async pull(controller) {
+                    const next = await reader.read();
+                    if (next.done) controller.close();
+                    else controller.enqueue(next.value);
+                  },
+                  cancel() {
+                    cancelled = true;
+                  },
+                }),
+                { status: 200, headers: { 'icy-metaint': String(metaint) } }
+              );
+            };
+            const track = await sniffIcyTitle(
+              'https://example.com/live',
+              fetchImpl
+            );
+            const raw = extractIcyMetadata(body, metaint);
+            expect(track).to.deep.equal(
+              raw === null ? null : parseIcyMetadataBlock(raw)
+            );
+            if (body.length > metaint + 1 + blocks * 16) {
+              // Had more than the frame: the stream was left, not drained.
+              expect(cancelled).to.equal(true);
+            }
+          }
+        ),
+        { numRuns: RUNS }
+      );
+    });
+
+    it('ignores any icy-metaint header it cannot use', async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.oneof(
+            fc.string({ maxLength: 12 }),
+            fc.constantFrom('0', '-1', '1.5', '65537', '8192, 8192', 'NaN')
+          ),
+          async header => {
+            const metaint = Number(header);
+            fc.pre(
+              !(Number.isInteger(metaint) && metaint > 0 && metaint <= 65536)
+            );
+            let cancelled = false;
+            const fetchImpl = async () =>
+              new Response(
+                new ReadableStream({
+                  cancel() {
+                    cancelled = true;
+                  },
+                }),
+                { status: 200, headers: { 'icy-metaint': header } }
+              );
+            expect(
+              await sniffIcyTitle('https://example.com/live', fetchImpl)
+            ).to.equal(null);
+            expect(cancelled).to.equal(true);
+          }
+        ),
+        { numRuns: RUNS }
       );
     });
   });

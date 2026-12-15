@@ -357,6 +357,84 @@ describe('ShoutKit extension', function () {
       });
     });
 
+    it('reads unquoted values that contain spaces and commas', function () {
+      expect(
+        parseIcyMetadataBlock('StreamTitle=Ada - Night Drive;')
+      ).to.deep.equal({ title: 'Night Drive', artist: 'Ada' });
+      expect(
+        parseIcyMetadataBlock(
+          'StreamTitle=Earth, Wind & Fire - September;StreamUrl=;'
+        )
+      ).to.deep.equal({ title: 'September', artist: 'Earth, Wind & Fire' });
+      expect(
+        parseIcyMetadataBlock('title="Boom Boom Pow",artist=Black Eyed Peas')
+      ).to.deep.equal({ title: 'Boom Boom Pow', artist: 'Black Eyed Peas' });
+    });
+
+    it('drops the empty artist in " - Title"', function () {
+      expect(
+        parseIcyMetadataBlock("StreamTitle=' - Orphan Title';")
+      ).to.deep.equal({ title: 'Orphan Title', artist: '' });
+    });
+
+    it('reads Triton cues and hides ad breaks and nested cue blocks', function () {
+      expect(
+        parseIcyMetadataBlock(
+          'text="Ada - Night Drive" song_spot="M" length="00:03:00"'
+        )
+      ).to.deep.equal({ title: 'Night Drive', artist: 'Ada' });
+      expect(parseIcyMetadataBlock('text="Spot Block End"')).to.equal(null);
+      // iHeart wraps the cue block in StreamTitle behind an empty artist.
+      expect(
+        parseIcyMetadataBlock(
+          'StreamTitle=\' - text="Spot Block End" amgTrackId="123"\';'
+        )
+      ).to.equal(null);
+      expect(
+        parseIcyMetadataBlock(
+          'StreamTitle=\' - text="Ada - Night Drive" amgTrackId="9"\';'
+        )
+      ).to.deep.equal({ title: 'Night Drive', artist: 'Ada' });
+      expect(parseIcyMetadataBlock('TrackId="12" length="00:03:00"')).to.equal(
+        null
+      );
+    });
+
+    it('keeps an equals sign that is part of a title', function () {
+      expect(parseIcyMetadataBlock('E=MC² - Song')).to.deep.equal({
+        title: 'Song',
+        artist: 'E=MC²',
+      });
+      expect(
+        parseIcyMetadataBlock("StreamTitle='E=MC² - Song';")
+      ).to.deep.equal({ title: 'Song', artist: 'E=MC²' });
+    });
+
+    it('decodes Latin-1 metadata as well as UTF-8', function () {
+      const frame = text => {
+        const blocks = Math.ceil(text.length / 16);
+        const buffer = new Uint8Array(1 + 1 + blocks * 16);
+        buffer[1] = blocks;
+        buffer.set(text, 2);
+        return extractIcyMetadata(buffer, 1);
+      };
+      const latin1 = Uint8Array.from(
+        "StreamTitle='Sólstöður - Café';",
+        character => character.charCodeAt(0)
+      );
+      expect(parseIcyMetadataBlock(frame(latin1))).to.deep.equal({
+        title: 'Café',
+        artist: 'Sólstöður',
+      });
+      const utf8 = new TextEncoder().encode(
+        "StreamTitle='Sigur Rós - Ágætis';"
+      );
+      expect(parseIcyMetadataBlock(frame(utf8))).to.deep.equal({
+        title: 'Ágætis',
+        artist: 'Sigur Rós',
+      });
+    });
+
     it('extracts the first metadata frame and ignores an empty one', function () {
       const meta = new TextEncoder().encode("StreamTitle='Ada - Night Drive';");
       const blocks = Math.ceil(meta.length / 16);

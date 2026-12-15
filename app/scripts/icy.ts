@@ -9,11 +9,57 @@ function isSeparator(character: string): boolean {
   return character === ';' || character === ',' || /\s/.test(character);
 }
 
-// What may follow the quote that ends a value: the end of the block, a `;`
-// (ICY's field terminator), or a comma that starts the next `key=` field.
-// Any space or comma used to count, so `Guns N' Roses` and `Rock 'n' Roll`
-// ended at the apostrophe and the whole block was thrown away.
-const VALUE_END = /\s*(?:;|$|,\s*[A-Za-z0-9_]+\s*=)/y;
+function isKeyCharacter(character: string): boolean {
+  return /^[A-Za-z0-9_]$/.test(character);
+}
+
+/** Nested dialects go one level deep; this only stops a pathological block. */
+const MAX_NESTING_DEPTH = 4;
+
+/** Keys that are wire format even as the only field in a block. */
+const SINGLE_FIELD_KEYS = new Set([
+  'streamtitle',
+  'streamurl',
+  'title',
+  'artist',
+  'album',
+  'text',
+]);
+
+/** Fields that bundle "Artist - Title", in priority order. */
+const COMBINED_TITLE_KEYS = ['streamtitle', 'text'];
+
+/** Triton Digital ad-break cues: they describe the break, not a song. */
+const AD_CUE_MARKERS = new Set(['spot block start', 'spot block end']);
+
+/**
+ * `=` alone is allowed (`E=MC²`), but `="` or `='` left in a title is wire
+ * format that did not decompose, and is not shown.
+ */
+const SOUP_MARKERS = ['="', "='"];
+
+/**
+ * True at the end of the block, or where the next `key=` field starts after
+ * any separators. Dialects separate fields with `;`, `,` or a bare space
+ * (Triton cue metadata), so this looks for the structure, not one character.
+ */
+function looksLikeFieldBoundary(text: string, index: number): boolean {
+  let cursor = index;
+  while (cursor < text.length && isSeparator(text.charAt(cursor))) {
+    cursor += 1;
+  }
+  if (cursor >= text.length) {
+    return true;
+  }
+  let keyEnd = cursor;
+  while (keyEnd < text.length && isKeyCharacter(text.charAt(keyEnd))) {
+    keyEnd += 1;
+  }
+  return keyEnd !== cursor && text.charAt(keyEnd) === '=';
+}
+
+/** `;` is ICY's field terminator: a quote before one always ends the value. */
+const QUOTE_THEN_TERMINATOR = /\s*;/y;
 
 /**
  * Index of the quote that ends a value. An apostrophe inside a title
@@ -26,8 +72,11 @@ function findClosingQuote(text: string, from: number, quote: string): number {
     if (index === -1) {
       return -1;
     }
-    VALUE_END.lastIndex = index + 1;
-    if (VALUE_END.test(text)) {
+    QUOTE_THEN_TERMINATOR.lastIndex = index + 1;
+    if (
+      QUOTE_THEN_TERMINATOR.test(text) ||
+      looksLikeFieldBoundary(text, index + 1)
+    ) {
       return index;
     }
     search = index + 1;
@@ -35,8 +84,13 @@ function findClosingQuote(text: string, from: number, quote: string): number {
   return -1;
 }
 
-function splitFields(raw: string): Record<string, string> | null {
-  const fields: Record<string, string> = {};
+/**
+ * Lower-cased fields, or null when the text is not wire format: it does not
+ * start with `key=`, or it is one field whose key means nothing on its own
+ * (`E=MC² - Song`).
+ */
+function splitFields(raw: string): Map<string, string> | null {
+  const fields = new Map<string, string>();
   let cursor = 0;
   while (cursor < raw.length) {
     while (cursor < raw.length && isSeparator(raw.charAt(cursor))) {
@@ -46,7 +100,7 @@ function splitFields(raw: string): Record<string, string> | null {
       break;
     }
     const equals = raw.indexOf('=', cursor);
-    if (equals === -1 && Object.keys(fields).length > 0) {
+    if (equals === -1 && fields.size > 0) {
       // Trailing text after the last field (`StreamTitle='…';x`): keep
       // what was read.
       break;
@@ -64,70 +118,134 @@ function splitFields(raw: string): Record<string, string> | null {
       cursor += 1;
       const close = findClosingQuote(raw, cursor, quote);
       if (close === -1) {
-        fields[key] = raw.slice(cursor).trim();
+        fields.set(key, raw.slice(cursor));
         break;
       }
-      fields[key] = raw.slice(cursor, close);
+      fields.set(key, raw.slice(cursor, close));
       cursor = close + 1;
     } else {
+      // An unquoted value can hold spaces and commas of its own
+      // (`StreamTitle=Earth, Wind & Fire - September;`). It ends only at a
+      // `;` or `,` that starts another field, or at the end. Ending it at the
+      // first space showed `Earth` as the song.
       let end = cursor;
-      while (end < raw.length && !isSeparator(raw.charAt(end))) {
+      while (end < raw.length) {
+        const character = raw.charAt(end);
+        if (
+          (character === ';' || character === ',') &&
+          looksLikeFieldBoundary(raw, end + 1)
+        ) {
+          break;
+        }
         end += 1;
       }
-      fields[key] = raw.slice(cursor, end).trim();
+      fields.set(key, raw.slice(cursor, end));
       cursor = end;
     }
   }
-  if (!fields['streamtitle'] && !fields['title'] && !fields['artist']) {
+  if (fields.size === 0) {
+    return null;
+  }
+  if (
+    fields.size < 2 &&
+    ![...fields.keys()].some(key => SINGLE_FIELD_KEYS.has(key))
+  ) {
     return null;
   }
   return fields;
 }
 
-function splitArtistTitle(value: string): IcyTrack | null {
-  const trimmed = value.trim();
-  if (!trimmed) {
+/**
+ * Split at the first " - " of the untrimmed value: trimming first turned an
+ * empty-artist value (` - Title`, which also hides nested cue blocks) into
+ * the title `- Title`.
+ */
+function splitArtistTitle(value: string): IcyTrack {
+  const separator = value.indexOf(' - ');
+  if (separator === -1) {
+    return { title: value.trim(), artist: '' };
+  }
+  return {
+    title: value.slice(separator + 3).trim(),
+    artist: value.slice(0, separator).trim(),
+  };
+}
+
+function hasSoup(value: string): boolean {
+  return SOUP_MARKERS.some(marker => value.includes(marker));
+}
+
+function trackOrNull(track: IcyTrack): IcyTrack | null {
+  return track.title || track.artist ? track : null;
+}
+
+function parseLayer(raw: string, depth: number): IcyTrack | null {
+  if (depth >= MAX_NESTING_DEPTH) {
     return null;
   }
-  const separator = trimmed.indexOf(' - ');
-  if (separator <= 0) {
-    return { title: trimmed, artist: '' };
+  const fields = splitFields(raw);
+  if (fields) {
+    // A combined field can hold another layer of wire format (iHeart wraps a
+    // Triton cue block in StreamTitle).
+    for (const key of COMBINED_TITLE_KEYS) {
+      const combined = fields.get(key);
+      if (combined !== undefined) {
+        return parseLayer(combined, depth + 1);
+      }
+    }
+    if (fields.has('title') || fields.has('artist')) {
+      return trackOrNull({
+        title: (fields.get('title') ?? '').trim(),
+        artist: (fields.get('artist') ?? '').trim(),
+      });
+    }
+    // Wire format with no title in it (a cue's TrackId and length): hide it.
+    return null;
   }
-  const artist = trimmed.slice(0, separator).trim();
-  const title = trimmed.slice(separator + 3).trim();
-  if (!artist || !title) {
-    return { title: trimmed, artist: '' };
+  const track = splitArtistTitle(raw);
+  if (!track.title) {
+    return trackOrNull(track);
   }
-  return { title, artist };
+  // A leading " - " hid a nested block from splitFields; check the title.
+  if (splitFields(track.title)) {
+    return parseLayer(track.title, depth + 1);
+  }
+  if (!track.artist && AD_CUE_MARKERS.has(track.title.toLowerCase())) {
+    return null;
+  }
+  if (hasSoup(track.title) || hasSoup(track.artist)) {
+    return null;
+  }
+  return track;
 }
 
 /**
- * Classic ICY (`StreamTitle='Artist - Song';`) and already-split
- * `title` / `artist` pairs. Anything that does not carry a title is ignored
- * so cue metadata is not shown as the song.
+ * Classic ICY (`StreamTitle='Artist - Song';`), already-split `title` /
+ * `artist` pairs, Triton `text="Artist - Song"` cues, and iHeart's cue block
+ * nested inside StreamTitle. Anything that does not carry a title is ignored
+ * so cue metadata is not shown as the song. Follows the Android and iOS
+ * ShoutKit parsers.
  */
 export function parseIcyMetadataBlock(raw: string): IcyTrack | null {
   const trimmed = raw.replace(/\0/g, '').trim();
   if (!trimmed) {
     return null;
   }
-  const fields = splitFields(trimmed);
-  if (!fields) {
-    if (trimmed.includes('=')) {
-      return null;
-    }
-    return splitArtistTitle(trimmed);
+  return parseLayer(trimmed, 0);
+}
+
+/**
+ * ICY never named an encoding. Newer servers send UTF-8; many still send
+ * Latin-1 or Windows-1252, which UTF-8 decoding turned into U+FFFD
+ * (`Sólstöður` became `S�lst��ur`). Valid UTF-8 is almost never accidental, so
+ * try it strictly first. Windows-1252 maps every byte, so it cannot fail.
+ */
+export function decodeIcyText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
   }
-  const streamTitle = fields['streamtitle'];
-  if (streamTitle !== undefined) {
-    return splitArtistTitle(streamTitle);
-  }
-  const title = (fields['title'] ?? '').trim();
-  const artist = (fields['artist'] ?? '').trim();
-  if (!title && !artist) {
-    return null;
-  }
-  return { title, artist };
 }
 
 /** Pull the first metadata frame out of an ICY byte stream. */
@@ -149,9 +267,7 @@ export function extractIcyMetadata(
   if (buffer.length < start + length) {
     return null;
   }
-  return new TextDecoder('utf-8', { fatal: false }).decode(
-    buffer.subarray(start, start + length)
-  );
+  return decodeIcyText(buffer.subarray(start, start + length));
 }
 
 function concatChunks(
