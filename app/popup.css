@@ -138,7 +138,9 @@ input {
   font-weight: 700;
 }
 
-#transport:disabled {
+#transport:disabled,
+#favorite:disabled,
+.heart:disabled {
   opacity: 0.45;
   cursor: default;
 }

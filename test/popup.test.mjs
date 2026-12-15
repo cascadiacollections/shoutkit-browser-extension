@@ -272,6 +272,58 @@ describe('popup', function () {
     expect(listNames(doc).join(' ')).to.include('No saved stations yet');
   });
 
+  it('says saving is off, and disables hearts, while favorites cannot be read', async function () {
+    const playing = {
+      ...response([stationNamed('Rock FM', 'rock-fm')]),
+      favoritesUnavailable: true,
+    };
+    playing.snapshot = {
+      ...playing.snapshot,
+      phase: 'playing',
+      station: stationNamed('Rock FM', 'rock-fm'),
+    };
+    const sent = [];
+    globalThis.chrome = fakeChrome(async message => {
+      sent.push(message.type);
+      return playing;
+    });
+    const doc = fakeDocument();
+    initPopup(doc);
+    await settle();
+
+    const banner = doc.byId['banner'];
+    expect(banner.hidden).to.equal(false);
+    expect(banner.textContent).to.include("couldn't be read");
+    expect(doc.byId['favorite'].disabled).to.equal(true);
+    const heart = doc.byId['list'].children[0].children[1];
+    expect(heart.disabled).to.equal(true);
+
+    doc.chips[1].click();
+    await settle();
+    expect(listNames(doc).join(' ')).to.include("couldn't be read");
+    expect(listNames(doc).join(' ')).to.not.include('No saved stations yet');
+    expect(sent).to.not.include('toggle-favorite');
+  });
+
+  it('turns saving back on once favorites load', async function () {
+    let unavailable = true;
+    globalThis.chrome = fakeChrome(async () => ({
+      ...response([stationNamed('Rock FM', 'rock-fm')]),
+      favoritesUnavailable: unavailable,
+    }));
+    const doc = fakeDocument();
+    initPopup(doc);
+    await settle();
+    expect(doc.byId['banner'].hidden).to.equal(false);
+
+    unavailable = false;
+    doc.chips[2].click();
+    await settle();
+    expect(doc.byId['banner'].hidden).to.equal(true);
+    const heart = doc.byId['list'].children[0].children[1];
+    expect(heart.disabled).to.equal(false);
+  });
+
   it('tells the user when the background does not answer', async function () {
     globalThis.chrome = fakeChrome(async message => {
       if (message.type === 'snapshot') {

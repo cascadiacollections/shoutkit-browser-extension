@@ -6,6 +6,8 @@ export interface ExtensionResponse {
   error: string;
   snapshot: PlaybackSnapshot;
   favorites: Station[];
+  /** Stored favorites could not be read, so they cannot be changed. */
+  favoritesUnavailable: boolean;
   stations: Station[];
   listed: boolean;
 }
@@ -15,4 +17,5 @@ export interface ExtensionPush {
   type: 'state';
   snapshot: PlaybackSnapshot;
   favorites: Station[];
+  favoritesUnavailable: boolean;
 }
