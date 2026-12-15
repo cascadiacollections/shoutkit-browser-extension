@@ -149,7 +149,7 @@ The workspace includes recommendations for:
 - **Chrome Extension Manifest JSON Schema** - Manifest IntelliSense
 - **Web Extension Helper** - Cross-browser extension development
 - **Oxlint** - Code quality and style enforcement
-- **Prettier** - Code formatting
+- **Oxfmt** - Code formatting
 - **TypeScript** - Language support and type checking
 - **Mocha Test Explorer** - Test visualization and running
 

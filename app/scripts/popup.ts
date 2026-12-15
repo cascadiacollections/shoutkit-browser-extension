@@ -9,7 +9,13 @@ const UNREACHABLE =
   "ShoutKit's player did not answer. Close this popup and open it again.";
 
 type Chip =
-  'popular' | 'saved' | 'rock' | 'jazz' | 'news' | 'classical' | 'electronic';
+  | 'popular'
+  | 'saved'
+  | 'rock'
+  | 'jazz'
+  | 'news'
+  | 'classical'
+  | 'electronic';
 
 function isResponse(value: unknown): value is ExtensionResponse {
   if (!value || typeof value !== 'object') {

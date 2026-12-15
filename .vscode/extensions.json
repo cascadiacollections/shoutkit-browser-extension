@@ -3,7 +3,6 @@
     // TypeScript and JavaScript
     "ms-vscode.vscode-typescript-next",
     "oxc.oxc-vscode",
-    "esbenp.prettier-vscode",
     "visualstudioexptteam.vscodeintellicode",
 
     // Testing

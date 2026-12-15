@@ -1,4 +1,5 @@
 {
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "semi": true,
   "trailingComma": "es5",
   "singleQuote": true,
@@ -8,19 +9,34 @@
   "bracketSpacing": true,
   "arrowParens": "avoid",
   "endOfLine": "lf",
+  "sortPackageJson": false,
   "overrides": [
     {
-      "files": "*.md",
+      "files": ["*.md"],
       "options": {
         "printWidth": 100,
         "proseWrap": "always"
       }
     },
     {
-      "files": "*.json",
+      "files": ["*.json"],
       "options": {
         "trailingComma": "none"
       }
     }
+  ],
+  "ignorePatterns": [
+    "node_modules/",
+    "dist/",
+    "app/dist/",
+    "*.map",
+    "*.log",
+    ".vscode/settings.json",
+    ".DS_Store",
+    "Thumbs.db",
+    "package-lock.json",
+    "yarn.lock",
+    "*.crx",
+    "*.zip"
   ]
 }

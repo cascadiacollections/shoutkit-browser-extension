@@ -27,7 +27,6 @@
     "vscode": {
       "extensions": [
         "ms-vscode.vscode-typescript-next",
-        "esbenp.prettier-vscode",
         "oxc.oxc-vscode",
         "bradlc.vscode-tailwindcss",
         "ms-vscode.vscode-json",
@@ -41,7 +40,23 @@
           "source.fixAll.oxc": "explicit"
         },
         "editor.formatOnSave": true,
-        "editor.defaultFormatter": "esbenp.prettier-vscode"
+        "editor.formatOnSaveMode": "file",
+        "editor.defaultFormatter": "oxc.oxc-vscode",
+        "[javascript]": {
+          "editor.defaultFormatter": "oxc.oxc-vscode"
+        },
+        "[typescript]": {
+          "editor.defaultFormatter": "oxc.oxc-vscode"
+        },
+        "[json]": {
+          "editor.defaultFormatter": "oxc.oxc-vscode"
+        },
+        "[jsonc]": {
+          "editor.defaultFormatter": "oxc.oxc-vscode"
+        },
+        "[markdown]": {
+          "editor.defaultFormatter": "oxc.oxc-vscode"
+        }
       }
     }
   },
