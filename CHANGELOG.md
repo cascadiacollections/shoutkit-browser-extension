@@ -29,6 +29,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`ShoutKitTheme.swift`). The Android module still comments an older amber "SIR" palette; this UI
   follows the iOS theme.
 
+### Fixed
+
+- Song titles: unquoted values with spaces or commas (`StreamTitle=Earth, Wind & Fire - September;`)
+  were cut at the first space; `' - Title'` showed a leading dash; iHeart's nested cue block was
+  shown as the song; Triton `text="Artist - Song"` cues were dropped; Latin-1 metadata showed `�`.
+  The parser now follows the Android and iOS apps.
+- Enabling song titles after two failed reads showed one title and never updated it again.
+- A service worker restarted while a stream was still connecting left the offscreen document open,
+  so audio could start while the popup showed Stopped.
+- A failed storage save after a stream started showed "Couldn't reach Radio Browser" over live
+  audio.
+
 ### Removed
 
 - Prettier is no longer a dependency. Format-on-save uses the Oxc extension (`oxc.oxc-vscode`).
