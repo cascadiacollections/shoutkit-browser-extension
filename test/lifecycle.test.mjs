@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import sinon from 'sinon';
 
 import { DomAudioPlayer } from '../app/scripts/audio-engine.ts';
 import { ShoutKitController } from '../app/scripts/controller.ts';
@@ -391,6 +392,169 @@ describe('playback lifecycle', function () {
       expect(env.sent.some(message => message.type === 'stop')).to.equal(true);
       expect(env.documentOpen).to.equal(false);
       expect(env.popupsOpened).to.equal(0);
+    });
+  });
+
+  describe('worker restart while a stream is still connecting', function () {
+    it('closes an offscreen document that is not playing yet', async function () {
+      // The worker stopped mid-play or mid-reconnect. The document's audio
+      // element may still start; the restarted popup would show Stopped.
+      const env = fakeChrome({ documentOpen: true, statusUrl: '' });
+      globalThis.chrome = env.chrome;
+      const controller = new ShoutKitController({
+        directory,
+        player: new OffscreenPlayer(),
+        store: slowStore(
+          { favorites: [], lastStation: station },
+          Promise.resolve()
+        ),
+        sleep: async () => {},
+      });
+      await controller.start();
+      expect(controller.snapshot().phase).to.equal('idle');
+      expect(controller.snapshot().station.id).to.equal(station.id);
+      expect(env.sent.some(message => message.type === 'stop')).to.equal(true);
+      expect(env.documentOpen).to.equal(false);
+    });
+
+    it('still plays when the worker wakes with no document', async function () {
+      const env = fakeChrome({});
+      globalThis.chrome = env.chrome;
+      const controller = new ShoutKitController({
+        directory,
+        player: new OffscreenPlayer(),
+        store: slowStore(
+          { favorites: [], lastStation: station },
+          Promise.resolve()
+        ),
+        sleep: async () => {},
+      });
+      await controller.start();
+      const playing = controller.play(station);
+      for (let tries = 0; tries < 20; tries += 1) {
+        if (env.sent.some(message => message.type === 'play')) {
+          break;
+        }
+        await delay(0);
+      }
+      const play = env.sent.find(message => message.type === 'play');
+      expect(play.url).to.equal(station.streamUrl);
+      for (const listener of env.listeners) {
+        listener({
+          target: 'offscreen-player',
+          event: 'playing',
+          request: play.request,
+        });
+      }
+      await playing;
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(env.documentOpen).to.equal(true);
+    });
+  });
+
+  describe('saving while playing', function () {
+    it('keeps playing and reports no error when storage refuses the save', async function () {
+      const player = recordingPlayer();
+      const controller = new ShoutKitController({
+        directory,
+        player,
+        store: {
+          load: async () => ({ favorites: [], lastStation: null }),
+          save: async () => {
+            throw new Error('QUOTA_BYTES quota exceeded');
+          },
+        },
+        sleep: async () => {},
+      });
+      await controller.start();
+      await controller.play(station);
+      expect(player.urls).to.deep.equal([station.streamUrl]);
+      expect(controller.snapshot().phase).to.equal('playing');
+    });
+  });
+
+  describe('song titles enabled after playback started', function () {
+    let clock;
+    let savedFetch;
+
+    beforeEach(function () {
+      savedFetch = globalThis.fetch;
+      clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    afterEach(function () {
+      clock.restore();
+      globalThis.fetch = savedFetch;
+    });
+
+    function icyResponse(title) {
+      const meta = new TextEncoder().encode(`StreamTitle='${title}';`);
+      const blocks = Math.ceil(meta.length / 16);
+      const body = new Uint8Array(4 + 1 + blocks * 16);
+      body[4] = blocks;
+      body.set(meta, 5);
+      return new Response(body, {
+        status: 200,
+        headers: { 'icy-metaint': '4' },
+      });
+    }
+
+    it('keeps reading titles after the permission is granted', async function () {
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      let allowed = false;
+      let song = 0;
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        if (!allowed) {
+          // Without host access the cross-origin read is refused.
+          throw new TypeError('Failed to fetch');
+        }
+        song += 1;
+        return icyResponse(`Ada - Song ${song}`);
+      };
+      const titles = [];
+      const player = new DomAudioPlayer();
+      player.setListener({
+        unexpectedStop() {},
+        metadata: track => {
+          titles.push(track.title);
+        },
+      });
+      await player.play(station.streamUrl);
+      // The first read and one retry fail, then polling stops.
+      await clock.tickAsync(1_500 + 45_000 + 45_000);
+      expect(requests).to.equal(2);
+      expect(titles).to.deep.equal([]);
+
+      allowed = true;
+      player.refreshMetadata();
+      await clock.tickAsync(0);
+      expect(titles).to.deep.equal(['Song 1']);
+      await clock.tickAsync(45_000 * 2);
+      expect(titles).to.deep.equal(['Song 1', 'Song 2', 'Song 3']);
+      await player.stop();
+    });
+
+    it('waits for the stream to start before reading a title', async function () {
+      globalThis.Audio = FakeAudio;
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        return icyResponse('Ada - Song');
+      };
+      const player = new DomAudioPlayer();
+      const playing = player.play(station.streamUrl).catch(() => undefined);
+      await clock.tickAsync(0);
+      player.refreshMetadata();
+      await clock.tickAsync(0);
+      expect(requests).to.equal(0);
+      FakeAudio.instances[0].pending.resolve();
+      await playing;
+      await clock.tickAsync(1_500);
+      expect(requests).to.equal(1);
+      await player.stop();
     });
   });
 

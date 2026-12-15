@@ -140,8 +140,11 @@ export class ShoutKitController {
       });
       return;
     }
-    if (live) {
-      // Audio with no station to show cannot be stopped from the popup.
+    if (this.#player.current) {
+      // Audio with no station to show cannot be stopped from the popup. An
+      // offscreen document that is still connecting (the worker stopped
+      // mid-play or mid-reconnect) would start audio the popup shows as
+      // stopped, so close that too.
       await this.#player.stop().catch(() => undefined);
     }
     this.#set({
@@ -287,7 +290,9 @@ export class ShoutKitController {
       retryCount: 0,
       statusText: 'Live',
     });
-    await this.#persist();
+    // The stream is playing either way. A failed save used to reject play(),
+    // and the popup said Radio Browser was unreachable over live audio.
+    await this.#persist().catch(() => undefined);
   }
 
   async #recover(generation: number, _reason: string): Promise<void> {

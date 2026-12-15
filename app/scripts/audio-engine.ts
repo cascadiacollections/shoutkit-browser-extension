@@ -56,14 +56,18 @@ export class DomAudioPlayer implements Player {
     return Promise.resolve(this.#live ? this.#url : '');
   }
 
+  /**
+   * Song titles were just allowed. Read one now and keep polling: two failed
+   * reads without the permission had stopped the timer, so a single read
+   * left the title stuck on the first song.
+   */
   refreshMetadata(): void {
     this.#sniffFailures = 0;
-    const url = this.#url;
-    const token = this.#token;
-    if (!url) {
+    if (!this.#live || !this.#url) {
+      // play() arms the timer once the stream starts.
       return;
     }
-    void this.#sniffOnce(url, token);
+    this.#armSniff(this.#url, this.#token, 0);
   }
 
   async #play(url: string): Promise<void> {
