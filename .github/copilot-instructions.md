@@ -45,7 +45,7 @@ or directory behavior belongs in those unit tests.
 
 ## Style
 
-Strict TypeScript, private fields, no `any`, braces on every control-flow body. Prettier is the
+Strict TypeScript, private fields, no `any`, braces on every control-flow body. Oxfmt is the
 formatter (`npm run format`). The license is MIT. Do not relicense to GPL-3.0; the ShoutKit apps are
 GPL and their reusable packages are MIT, and any change here is a decision to record, not to make
 silently.

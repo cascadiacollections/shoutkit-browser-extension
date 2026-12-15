@@ -9,7 +9,7 @@
 - ✅ Automatic retry logic with visual feedback
 - ✅ Comprehensive test suite with Chrome API mocking
 - ✅ Modern build pipeline (Webpack + TypeScript)
-- ✅ Code quality tools (ESLint + Prettier)
+- ✅ Code quality tools (Oxlint + Oxfmt)
 - ✅ VS Code workspace optimized for extension development
 - ✅ CI/CD pipeline with GitHub Actions
 - ✅ Professional documentation and guides
@@ -69,7 +69,7 @@ Essential extensions automatically recommended:
 - Chrome Extension Developer Tools
 - JavaScript Debugger (Nightly)
 - TypeScript support
-- Oxlint + Prettier
+- Oxlint + Oxfmt
 - Mocha Test Explorer
 - GitLens
 - GitHub Copilot

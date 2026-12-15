@@ -10,6 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Oxlint 1.98.0** and **Oxfmt 0.83.0**. Oxfmt replaces Prettier for `format`, `format:check`, and
+  `pre-commit`, covering the same `.js`, `.ts`, `.json`, and `.md` files. Prettier options now live
+  in `.oxfmtrc.json`. `oxlint-tsgolint` stays at 7.0.2009; Oxlint 1.98.0 accepts `>=7.0.2008`.
 - The extension is now ShoutKit, a Radio Browser client, instead of a one-station player for
   SModcast Internet Radio. Manifest and package version are **2.0.0**. No git tag or Web Store
   publish is part of this change.
@@ -28,6 +31,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Removed
 
+- Prettier is no longer a dependency. Format-on-save uses the Oxc extension (`oxc.oxc-vscode`).
 - The hard-coded S.I.R stream is not the default and is not an optional preset. Checked
   **2026-11-28**:
   - `GET https://broadcast.shoutcheap.com/proxy/willradio/stream` (the URL v1.4.3 played) returned

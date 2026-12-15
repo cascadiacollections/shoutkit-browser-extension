@@ -118,6 +118,7 @@ test/                     # Test files
 webpack.config.js        # Build configuration
 tsconfig.json           # TypeScript configuration
 .oxlintrc.json           # Oxlint configuration
+.oxfmtrc.json            # Oxfmt configuration
 ```
 
 ## Submitting Changes

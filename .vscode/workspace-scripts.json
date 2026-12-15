@@ -1,7 +1,7 @@
 {
   "scripts": {
-    "format": "prettier --write \"**/*.{js,ts,json,md}\"",
-    "format:check": "prettier --check \"**/*.{js,ts,json,md}\"",
+    "format": "oxfmt \"**/*.{js,ts,json,md}\"",
+    "format:check": "oxfmt --check \"**/*.{js,ts,json,md}\"",
     "lint:fix": "oxlint --type-aware --fix",
     "pre-commit": "npm run format && npm run lint && npm run type-check && npm test"
   }

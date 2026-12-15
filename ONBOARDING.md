@@ -88,7 +88,7 @@ If you have [Docker Desktop](https://www.docker.com/products/docker-desktop) and
 3. The workspace will automatically configure:
    - TypeScript language server
    - Oxlint for code quality
-   - Prettier for formatting
+   - Oxfmt for formatting
    - Chrome debugging tools
 
 ### Using Other Editors
@@ -201,6 +201,7 @@ All commands should complete successfully with no errors.
    - `.github/copilot-instructions.md` - Coding standards and patterns
    - `tsconfig.json` - TypeScript configuration
    - `.oxlintrc.json` - Linting rules
+   - `.oxfmtrc.json` - Formatting rules
    - `.editorconfig` - Editor settings
 
 ### Development Workflow
