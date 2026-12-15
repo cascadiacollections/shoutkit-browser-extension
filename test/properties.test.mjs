@@ -56,6 +56,42 @@ describe('properties', function () {
       );
     });
 
+    it('never shows key=" or key=\' wire format', () => {
+      // Token soup like the koplugin's `icy` fuzz target: binary strings
+      // rarely put a quote right after an `=`.
+      const token = fc.constantFrom(
+        'StreamTitle=',
+        'text=',
+        'title=',
+        'artist=',
+        'amgTrackId=',
+        'x=',
+        '"',
+        "'",
+        '="',
+        "='",
+        ';',
+        ',',
+        ' ',
+        ' - ',
+        'Ada',
+        'Night Drive',
+        "Don't Stop",
+        'E=MC²',
+        'Spot Block End'
+      );
+      assert(
+        fc.property(fc.array(token, { maxLength: 12 }), parts => {
+          const track = parseIcyMetadataBlock(parts.join(''));
+          if (track === null) return;
+          for (const shown of [track.title, track.artist]) {
+            expect(shown).to.not.include('="');
+            expect(shown).to.not.include("='");
+          }
+        })
+      );
+    });
+
     it("round-trips StreamTitle='Artist - Title'; with either quote", () => {
       assert(
         fc.property(

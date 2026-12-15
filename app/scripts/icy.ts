@@ -194,15 +194,25 @@ function parseLayer(raw: string, depth: number): IcyTrack | null {
       }
     }
     if (fields.has('title') || fields.has('artist')) {
-      return trackOrNull({
+      const track = {
         title: (fields.get('title') ?? '').trim(),
         artist: (fields.get('artist') ?? '').trim(),
-      });
+      };
+      // `title=Song='x`: a split field can carry soup too.
+      if (hasSoup(track.title) || hasSoup(track.artist)) {
+        return null;
+      }
+      return trackOrNull(track);
     }
     // Wire format with no title in it (a cue's TrackId and length): hide it.
     return null;
   }
   const track = splitArtistTitle(raw);
+  // Checked before the empty-title return: `StreamTitle='Ada='x - ';` left
+  // `Ada='x` as the artist with no title.
+  if (hasSoup(track.artist)) {
+    return null;
+  }
   if (!track.title) {
     return trackOrNull(track);
   }
@@ -213,7 +223,7 @@ function parseLayer(raw: string, depth: number): IcyTrack | null {
   if (!track.artist && AD_CUE_MARKERS.has(track.title.toLowerCase())) {
     return null;
   }
-  if (hasSoup(track.title) || hasSoup(track.artist)) {
+  if (hasSoup(track.title)) {
     return null;
   }
   return track;

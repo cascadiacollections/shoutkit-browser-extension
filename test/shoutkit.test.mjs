@@ -400,6 +400,23 @@ describe('ShoutKit extension', function () {
       );
     });
 
+    // Both found by shoutkit.koplugin's fuzz target for its Lua port of this
+    // parser (KevinTCoughlin/shoutkit.koplugin#9).
+    it('hides wire format left in a title= or artist= field', function () {
+      expect(parseIcyMetadataBlock("title=Song='x")).to.equal(null);
+      expect(
+        parseIcyMetadataBlock('title="Night Drive",artist="Ada=\'x"')
+      ).to.equal(null);
+      expect(parseIcyMetadataBlock('artist="a="b"')).to.equal(null);
+    });
+
+    it('hides wire format left in an artist with an empty title', function () {
+      expect(parseIcyMetadataBlock("StreamTitle='Ada='x - ';")).to.equal(
+        null
+      );
+      expect(parseIcyMetadataBlock('text="Ada="x - "')).to.equal(null);
+    });
+
     it('keeps an equals sign that is part of a title', function () {
       expect(parseIcyMetadataBlock('E=MC² - Song')).to.deep.equal({
         title: 'Song',
