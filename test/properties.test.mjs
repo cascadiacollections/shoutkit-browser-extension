@@ -348,8 +348,15 @@ describe('properties', function () {
                 new ReadableStream({
                   async pull(controller) {
                     const next = await reader.read();
-                    if (next.done) controller.close();
-                    else controller.enqueue(next.value);
+                    if (!next.done) {
+                      controller.enqueue(next.value);
+                    } else if (truncate !== undefined) {
+                      controller.close();
+                    } else {
+                      // A live stream does not end: the sniff must stop
+                      // after the frame instead of waiting for more.
+                      await new Promise(() => {});
+                    }
                   },
                   cancel() {
                     cancelled = true;
@@ -366,8 +373,8 @@ describe('properties', function () {
             expect(track).to.deep.equal(
               raw === null ? null : parseIcyMetadataBlock(raw)
             );
-            if (body.length > metaint + 1 + blocks * 16) {
-              // Had more than the frame: the stream was left, not drained.
+            if (truncate === undefined) {
+              // The stream was left, not drained.
               expect(cancelled).to.equal(true);
             }
           }
