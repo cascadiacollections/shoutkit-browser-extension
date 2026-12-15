@@ -19,7 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Playback uses a Manifest V3 offscreen document on Chromium so audio continues after the toolbar
   popup closes. `app/manifest.firefox.json` is a Firefox variant whose background page plays audio
   directly and does not request the Chromium-only `offscreen` permission.
-- Favorites and the last station are stored in `chrome.storage.local`. Nothing plays on install.
+- Favorites and the last station are stored in `chrome.storage.local`. Nothing plays on install. If
+  stored favorites cannot be read, they are left untouched: hearts are disabled and the popup says
+  saving is off until a later read works. Before, the next heart replaced them all.
 - Stream reconnects are unchanged in spirit: three retries after the first failure, now waiting 2s,
   4s, and 8s. A reconnect does not send another Radio Browser play report.
 - The toolbar badge still uses `OFF`, `...`, `ON`, and `ERR`. The colors are darkened so the white

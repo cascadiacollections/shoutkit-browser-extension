@@ -69,6 +69,12 @@ export class ShoutKitController {
   readonly #onChange: ((snapshot: PlaybackSnapshot) => void) | null;
   #snapshot: PlaybackSnapshot = emptySnapshot();
   #favorites: Station[] = [];
+  /**
+   * False until storage has been read. Until then `#favorites` is not what is
+   * stored, so nothing may write it: a load that failed left it empty, and the
+   * next save replaced every stored favorite with the one just toggled.
+   */
+  #favoritesLoaded = false;
   #generation = 0;
   #resolvedUrl = '';
   #ready: Promise<void> = Promise.resolve();
@@ -122,6 +128,7 @@ export class ShoutKitController {
   async #load(): Promise<void> {
     const library = await this.#store.load();
     this.#favorites = sanitizeStationList(library.favorites);
+    this.#favoritesLoaded = true;
     const last = stationFromUnknown(library.lastStation);
     let live = '';
     if (this.#player.current) {
@@ -163,6 +170,35 @@ export class ShoutKitController {
 
   favorites(): Station[] {
     return this.#favorites.map(station => ({ ...station }));
+  }
+
+  /** False while stored favorites could not be read; they cannot change then. */
+  favoritesAvailable(): boolean {
+    return this.#favoritesLoaded;
+  }
+
+  /**
+   * Read stored favorites again if the last read failed. Resolves to whether
+   * they are loaded now; never rejects.
+   */
+  async loadFavorites(): Promise<boolean> {
+    await this.#ready;
+    if (this.#favoritesLoaded) {
+      return true;
+    }
+    let library: LibrarySnapshot;
+    try {
+      library = await this.#store.load();
+    } catch {
+      return false;
+    }
+    // Another caller's retry may have loaded, and changed, them meanwhile.
+    if (!this.#favoritesLoaded) {
+      this.#favorites = sanitizeStationList(library.favorites);
+      this.#favoritesLoaded = true;
+      this.#onChange?.(this.snapshot());
+    }
+    return true;
   }
 
   async search(query: string): Promise<Station[]> {
@@ -234,7 +270,8 @@ export class ShoutKitController {
   async toggleFavorite(station: Station): Promise<Station[]> {
     await this.#ready;
     const safe = stationFromUnknown(station);
-    if (!safe) {
+    if (!safe || !(await this.loadFavorites())) {
+      // Unreadable storage is left as it is; the popup says saving is off.
       return this.favorites();
     }
     this.#favorites = toggleFavorite(this.#favorites, safe);
@@ -324,6 +361,10 @@ export class ShoutKitController {
   }
 
   async #persist(): Promise<void> {
+    if (!(await this.loadFavorites())) {
+      // Saving now would store an empty list over the unread favorites.
+      return;
+    }
     await this.#store.save({
       favorites: this.#favorites,
       lastStation: this.#snapshot.station,

@@ -63,6 +63,7 @@ function applyBadge(snapshot: PlaybackSnapshot): void {
 function responseFrom(
   snapshot: PlaybackSnapshot,
   favorites: Station[],
+  favoritesUnavailable: boolean,
   stations: Station[] = [],
   listed = false,
   error = ''
@@ -72,6 +73,7 @@ function responseFrom(
     error,
     snapshot,
     favorites,
+    favoritesUnavailable,
     stations,
     listed,
   };
@@ -89,6 +91,7 @@ function startBackground(): void {
         type: 'state',
         snapshot,
         favorites: controller.favorites(),
+        favoritesUnavailable: !controller.favoritesAvailable(),
       };
       void chrome.runtime.sendMessage(push).catch(() => undefined);
     },
@@ -102,6 +105,7 @@ function startBackground(): void {
     responseFrom(
       controller.snapshot(),
       controller.favorites(),
+      !controller.favoritesAvailable(),
       stations,
       listed,
       error
@@ -113,6 +117,9 @@ function startBackground(): void {
     const type = message['type'];
     // A popup can wake the worker; answer from loaded storage, not defaults.
     await controller.ready();
+    // Favorites that failed to load are read again, so an open popup recovers
+    // as soon as storage answers.
+    await controller.loadFavorites();
     try {
       if (type === 'snapshot') {
         return reply();

@@ -70,6 +70,32 @@ function slowStore(initial, until) {
   };
 }
 
+/**
+ * A store whose first `failures` loads reject, like chrome.storage.local.get
+ * failing in a worker that just woke. Records every save.
+ */
+function failingStore(initial, failures) {
+  const saved = { ...initial };
+  const store = {
+    saved,
+    saves: [],
+    loads: 0,
+    async load() {
+      store.loads += 1;
+      if (store.loads <= failures) {
+        throw new Error('storage unavailable');
+      }
+      return { favorites: saved.favorites, lastStation: saved.lastStation };
+    },
+    async save(library) {
+      store.saves.push(library);
+      saved.favorites = library.favorites;
+      saved.lastStation = library.lastStation;
+    },
+  };
+  return store;
+}
+
 function recordingPlayer(currentUrl = '') {
   const player = {
     urls: [],
@@ -282,6 +308,115 @@ describe('playback lifecycle', function () {
         other.id,
         station.id,
       ]);
+    });
+  });
+
+  describe('favorites that fail to load', function () {
+    function controllerWith(store, player = recordingPlayer()) {
+      return new ShoutKitController({
+        directory,
+        player,
+        store,
+        sleep: async () => {},
+      });
+    }
+
+    it('does not overwrite stored favorites when a toggle follows a failed load', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: station },
+        Infinity
+      );
+      const controller = controllerWith(store);
+      await controller.start().catch(() => undefined);
+      expect(controller.favoritesAvailable()).to.equal(false);
+
+      const result = await controller.toggleFavorite(other);
+
+      expect(store.saves).to.have.length(0);
+      expect(store.saved.favorites.map(item => item.id)).to.deep.equal([
+        station.id,
+      ]);
+      expect(result).to.deep.equal([]);
+      expect(controller.favoritesAvailable()).to.equal(false);
+    });
+
+    it('does not overwrite stored favorites when a station plays after a failed load', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: station },
+        Infinity
+      );
+      const player = recordingPlayer();
+      const controller = controllerWith(store, player);
+      await controller.start().catch(() => undefined);
+
+      await controller.play(other);
+
+      expect(player.urls).to.deep.equal([other.streamUrl]);
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(store.saves).to.have.length(0);
+      expect(store.saved.favorites.map(item => item.id)).to.deep.equal([
+        station.id,
+      ]);
+    });
+
+    it('reads storage again before a toggle, and applies the toggle to what is stored', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: null },
+        1
+      );
+      const changes = [];
+      const controller = new ShoutKitController({
+        directory,
+        player: recordingPlayer(),
+        store,
+        sleep: async () => {},
+        onChange: () => {
+          changes.push(controller.favoritesAvailable());
+        },
+      });
+      await controller.start().catch(() => undefined);
+      expect(controller.favoritesAvailable()).to.equal(false);
+
+      await controller.toggleFavorite(other);
+
+      expect(controller.favoritesAvailable()).to.equal(true);
+      expect(store.saved.favorites.map(item => item.id)).to.deep.equal([
+        other.id,
+        station.id,
+      ]);
+      expect(changes.at(-1)).to.equal(true);
+    });
+
+    it('keeps one toggle when two race the same retried load', async function () {
+      const store = failingStore({ favorites: [], lastStation: null }, 1);
+      const controller = controllerWith(store);
+      await controller.start().catch(() => undefined);
+
+      await Promise.all([
+        controller.toggleFavorite(station),
+        controller.toggleFavorite(other),
+      ]);
+
+      expect(
+        store.saved.favorites.map(item => item.id).sort()
+      ).to.deep.equal([station.id, other.id].sort());
+    });
+
+    it('recovers when asked to load again, without a toggle', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: null },
+        1
+      );
+      const controller = controllerWith(store);
+      await controller.start().catch(() => undefined);
+
+      await controller.loadFavorites();
+
+      expect(controller.favoritesAvailable()).to.equal(true);
+      expect(controller.favorites().map(item => item.id)).to.deep.equal([
+        station.id,
+      ]);
+      expect(store.saves).to.have.length(0);
     });
   });
 
