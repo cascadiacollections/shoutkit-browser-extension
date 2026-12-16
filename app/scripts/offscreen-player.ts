@@ -121,6 +121,10 @@ export class OffscreenPlayer implements Player {
     const result = new Promise<void>((resolve, reject) => {
       this.#pending = { request, resolve, reject };
     });
+    // A stop or the timeout can reject this while the play message is still
+    // in flight, before it is awaited below. Without a handler by then, Chrome
+    // logged "Uncaught (in promise) Error: stopped" on the extension.
+    result.catch(() => undefined);
     const timeout = setTimeout(() => {
       this.#rejectPending(request, new Error('Timed out starting playback'));
     }, 20_000);
@@ -136,6 +140,12 @@ export class OffscreenPlayer implements Player {
         await new Promise(resolve => {
           setTimeout(resolve, 50);
         });
+        if (stops !== this.#stops) {
+          // Stopped during the wait: sending the play now would start a
+          // station the listener just stopped. `result` is already rejected.
+          await result;
+          return;
+        }
         try {
           await chrome.runtime.sendMessage({
             target: 'offscreen',

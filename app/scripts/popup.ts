@@ -8,6 +8,9 @@ import { stationSubtitle, trackLabel, type Station } from './stations';
 const UNREACHABLE =
   "ShoutKit's player did not answer. Close this popup and open it again.";
 
+const FAVORITES_UNAVAILABLE =
+  "Saved stations couldn't be read, so saving is off. They are left as they were.";
+
 type Chip =
   | 'popular'
   | 'saved'
@@ -60,6 +63,7 @@ export function initPopup(doc: Document): void {
     statusText: 'Pick a station',
   };
   let favorites: Station[] = [];
+  let favoritesUnavailable = false;
   let stations: Station[] = [];
   let chip: Chip = 'popular';
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,6 +96,7 @@ export function initPopup(doc: Document): void {
       return;
     }
     favorite.hidden = false;
+    favorite.disabled = favoritesUnavailable;
     const saved = isFavorite(favorites, station.id);
     favorite.setAttribute('aria-pressed', String(saved));
     favorite.setAttribute(
@@ -106,10 +111,14 @@ export function initPopup(doc: Document): void {
     if (stations.length === 0) {
       const empty = doc.createElement('p');
       empty.className = 'empty';
-      empty.textContent =
-        chip === 'saved' && search.value.trim() === ''
+      const savedChip = chip === 'saved' && search.value.trim() === '';
+      if (savedChip && favoritesUnavailable) {
+        empty.textContent = FAVORITES_UNAVAILABLE;
+      } else {
+        empty.textContent = savedChip
           ? 'No saved stations yet. Use the heart on a station to keep it in this browser.'
           : 'No matching stations.';
+      }
       list.append(empty);
       return;
     }
@@ -138,6 +147,7 @@ export function initPopup(doc: Document): void {
     const heart = doc.createElement('button');
     heart.type = 'button';
     heart.className = 'heart';
+    heart.disabled = favoritesUnavailable;
     const saved = isFavorite(favorites, station.id);
     heart.setAttribute('aria-pressed', String(saved));
     heart.setAttribute(
@@ -200,12 +210,17 @@ export function initPopup(doc: Document): void {
   const apply = (response: ExtensionResponse): void => {
     snapshot = response.snapshot;
     favorites = response.favorites;
+    favoritesUnavailable = response.favoritesUnavailable === true;
     if (response.listed) {
       stations = response.stations;
     } else if (chip === 'saved' && search.value.trim() === '') {
       stations = favorites;
     }
-    showBanner(response.ok ? '' : response.error);
+    if (!response.ok) {
+      showBanner(response.error);
+    } else {
+      showBanner(favoritesUnavailable ? FAVORITES_UNAVAILABLE : '');
+    }
     renderNow();
     renderList();
   };
@@ -359,6 +374,7 @@ export function initPopup(doc: Document): void {
       error: '',
       snapshot: push.snapshot,
       favorites: push.favorites,
+      favoritesUnavailable: push.favoritesUnavailable,
       stations: [],
       listed: false,
     });

@@ -1,4 +1,9 @@
 import { sniffIcyTitle, type IcyTrack } from './icy';
+import {
+  PLAYLIST_STREAMS_FAILED,
+  resolveStreams,
+  shouldInspectStream,
+} from './playlist';
 import type { Player, PlayerListener } from './controller';
 
 const FIRST_SNIFF_MS = 1500;
@@ -18,6 +23,8 @@ export class DomAudioPlayer implements Player {
   #url = '';
   #timer: ReturnType<typeof setTimeout> | null = null;
   #sniffAbort: AbortController | null = null;
+  /** Aborts a playlist fetch when playback stops or changes. */
+  #resolveAbort: AbortController | null = null;
   #sniffFailures = 0;
   #tail: Promise<unknown> = Promise.resolve();
   /** True once play() resolved, until a stop, error, or end. */
@@ -77,22 +84,71 @@ export class DomAudioPlayer implements Player {
     this.#sniffFailures = 0;
     this.#cancelSniff();
     const audio = this.#element();
-    audio.src = url;
-    try {
-      await audio.play();
-    } catch (error) {
+    let streams = [url];
+    let fromPlaylist = false;
+    if (shouldInspectStream(url)) {
+      // Not an audio file by name: it may be a playlist. The previous station
+      // stops while it is read.
+      audio.pause();
+      try {
+        ({ streams, fromPlaylist } = await this.#resolve(url));
+      } catch (error) {
+        if (token !== this.#token) {
+          return;
+        }
+        this.#url = '';
+        throw error instanceof Error ? error : new Error('Playback failed');
+      }
       if (token !== this.#token) {
         return;
       }
+    }
+    let failure: unknown = null;
+    for (const stream of streams) {
+      this.#url = stream;
+      audio.src = stream;
+      try {
+        await audio.play();
+        failure = null;
+        break;
+      } catch (error) {
+        if (token !== this.#token) {
+          return;
+        }
+        failure = error;
+      }
+    }
+    if (failure !== null) {
       this.#url = '';
-      throw error instanceof Error ? error : new Error('Playback failed');
+      if (fromPlaylist) {
+        throw new Error(PLAYLIST_STREAMS_FAILED);
+      }
+      throw failure instanceof Error ? failure : new Error('Playback failed');
     }
     if (token !== this.#token) {
       this.#halt();
       return;
     }
     this.#live = true;
-    this.#armSniff(url, token, FIRST_SNIFF_MS);
+    this.#armSniff(this.#url, token, FIRST_SNIFF_MS);
+  }
+
+  #resolve(url: string): ReturnType<typeof resolveStreams> {
+    this.#resolveAbort?.abort();
+    if (typeof fetch !== 'function') {
+      return Promise.resolve({ streams: [url], fromPlaylist: false });
+    }
+    const abort = new AbortController();
+    this.#resolveAbort = abort;
+    // Same fetch as the ICY title reader; bound late so tests can replace it.
+    return resolveStreams(url, {
+      fetchImpl: fetch.bind(globalThis),
+      signal: abort.signal,
+    }).finally(() => {
+      if (this.#resolveAbort === abort) {
+        this.#resolveAbort = null;
+      }
+    });
   }
 
   #halt(): void {
@@ -101,6 +157,8 @@ export class DomAudioPlayer implements Player {
     this.#live = false;
     this.#url = '';
     this.#cancelSniff();
+    this.#resolveAbort?.abort();
+    this.#resolveAbort = null;
     const audio = this.#audio;
     if (!audio) {
       return;
