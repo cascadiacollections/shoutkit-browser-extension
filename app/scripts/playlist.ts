@@ -273,10 +273,69 @@ function unwrapCdata(text: string): string {
   return match ? (match[1] ?? '') : decodeXmlText(trimmed);
 }
 
+/** Most characters between `<location` and its `>`. */
+const MAX_LOCATION_ATTRIBUTES = 200;
+/** Most characters between `<ref ` or `<entryref ` and its `>`. */
+const MAX_ASX_ATTRIBUTES = 2000;
+
 /**
- * XSPF: each track's `<location>`. Read with bounded regular expressions
- * rather than an XML parser, so no DTD or entity is processed, and so it
- * runs in a service worker, which has no DOMParser.
+ * Finds the first `>` at or after a position, remembering it, so a run of
+ * tag starts with no `>` between them shares one search. The positions
+ * asked for must not go backwards; then the text is scanned once in all.
+ */
+class NextTagEnd {
+  private readonly text: string;
+  /** The last answer; `undefined` before the first search. */
+  private found: number | undefined;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+
+  /** The index of the first `>` at or after `from`, or -1. */
+  from(from: number): number {
+    if (this.found === undefined || (this.found !== -1 && this.found < from)) {
+      this.found = this.text.indexOf('>', from);
+    }
+    return this.found;
+  }
+}
+
+/**
+ * The next `<location>` open tag at or after `from`, as the index just past
+ * its `>`; -1 when there is none. Matches what
+ * `/<location(?:\s[^>]{0,200})?>/gi` matches, without rescanning up to 200
+ * characters from every `<location ` in a body made of nothing else.
+ */
+function nextLocationOpen(
+  text: string,
+  from: number,
+  tagEnd: NextTagEnd
+): number {
+  const start = /<location/gi;
+  start.lastIndex = from;
+  for (let match = start.exec(text); match; match = start.exec(text)) {
+    const after = start.lastIndex;
+    const end = tagEnd.from(after);
+    if (end === -1) {
+      // No `>` from here on, so no later tag can close either.
+      return -1;
+    }
+    if (
+      end === after ||
+      (/\s/.test(text.charAt(after)) &&
+        end - (after + 1) <= MAX_LOCATION_ATTRIBUTES)
+    ) {
+      return end + 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * XSPF: each track's `<location>`. Read with bounded linear scans rather
+ * than an XML parser, so no DTD or entity is processed, and so it runs in a
+ * service worker, which has no DOMParser.
  */
 export function parseXspf(text: string): string[] {
   const body = stripXmlComments(text);
@@ -284,24 +343,25 @@ export function parseXspf(text: string): string[] {
   // only the tracks' locations are streams.
   const trackList = body.search(/<trackList[\s>]/i);
   const tracks = trackList === -1 ? body : body.slice(trackList);
-  const open = /<location(?:\s[^>]{0,200})?>/gi;
+  const tagEnd = new NextTagEnd(tracks);
   const close = /<\/location\s*>/gi;
   const urls: string[] = [];
+  let cursor = 0;
   for (;;) {
-    const start = open.exec(tracks);
-    if (!start) {
+    const contentStart = nextLocationOpen(tracks, cursor, tagEnd);
+    if (contentStart === -1) {
       break;
     }
-    close.lastIndex = open.lastIndex;
+    close.lastIndex = contentStart;
     const end = close.exec(tracks);
     if (!end) {
       break;
     }
-    const url = unwrapCdata(tracks.slice(open.lastIndex, end.index));
+    const url = unwrapCdata(tracks.slice(contentStart, end.index));
     if (url) {
       urls.push(url);
     }
-    open.lastIndex = close.lastIndex;
+    cursor = close.lastIndex;
   }
   return urls;
 }
@@ -310,13 +370,31 @@ export function parseXspf(text: string): string[] {
  * ASX (also `.wax`, `.wvx`): `<ref href="…">` in document order, and
  * `<entryref href="…">`, which names another ASX file. Tag and attribute
  * names are not case-sensitive in ASX.
+ *
+ * This matches what `/<(?:ref|entryref)\s([^>]{0,2000})>/gi` matches: a tag
+ * ends at the first `>`, at most 2000 characters on, and a tag start inside
+ * a matched tag is skipped. That regex rescanned up to 2000 characters from
+ * every `<ref `, so a 64 KiB body of nothing else cost about 26 million
+ * steps. Here each tag start is found once and each `>` once, as in
+ * shoutkit-android#383.
  */
 export function parseAsx(text: string): string[] {
   const body = stripXmlComments(text);
-  const tag = /<(?:ref|entryref)\s([^>]{0,2000})>/gi;
+  const start = /<(?:ref|entryref)\s/gi;
+  const tagEnd = new NextTagEnd(body);
   const urls: string[] = [];
-  for (let match = tag.exec(body); match; match = tag.exec(body)) {
-    const attributes = match[1] ?? '';
+  for (let match = start.exec(body); match; match = start.exec(body)) {
+    const attributesStart = start.lastIndex;
+    const end = tagEnd.from(attributesStart);
+    if (end === -1) {
+      // No `>` from here on, so no later tag can close either.
+      break;
+    }
+    if (end - attributesStart > MAX_ASX_ATTRIBUTES) {
+      continue;
+    }
+    start.lastIndex = end + 1;
+    const attributes = body.slice(attributesStart, end);
     const href = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(
       attributes
     );
