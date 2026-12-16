@@ -69,6 +69,12 @@ export function initPopup(doc: Document): void {
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Only the newest list request may replace the list. */
   let listRequest = 0;
+  /**
+   * The newest list request, if it failed. It is sent again when the browser
+   * comes back online or the popup is shown again, so the error does not stay
+   * up until the listener clicks something (bauhaus-tv#11).
+   */
+  let failedList: Record<string, unknown> | null = null;
 
   const chips = Array.from(
     doc.querySelectorAll<HTMLButtonElement>('.chips button')
@@ -225,10 +231,11 @@ export function initPopup(doc: Document): void {
     renderList();
   };
 
+  /** Resolves to whether the answer was a success; false if superseded. */
   const post = async (
     message: Record<string, unknown>,
     request?: number
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     let raw: unknown;
     try {
       raw = await chrome.runtime.sendMessage(message);
@@ -237,22 +244,37 @@ export function initPopup(doc: Document): void {
     }
     if (request !== undefined && request !== listRequest) {
       // The user picked another chip or search while this one was loading.
-      return;
+      return false;
     }
     if (isResponse(raw)) {
       apply(raw);
-      return;
+      return raw.ok;
     }
     showBanner(UNREACHABLE);
     if (request !== undefined) {
       list.replaceChildren(note('No stations loaded.'));
     }
+    return false;
   };
 
   /** Start a request whose answer replaces the station list. */
-  const postList = (message: Record<string, unknown>): Promise<void> => {
+  const postList = async (message: Record<string, unknown>): Promise<void> => {
     listRequest += 1;
-    return post(message, listRequest);
+    const request = listRequest;
+    failedList = null;
+    const ok = await post(message, request);
+    if (!ok && request === listRequest) {
+      failedList = message;
+    }
+  };
+
+  const retryFailedList = (): void => {
+    const message = failedList;
+    if (!message) {
+      return;
+    }
+    list.replaceChildren(note('Loading stations…'));
+    void postList(message);
   };
 
   const setChip = (next: Chip): void => {
@@ -270,6 +292,7 @@ export function initPopup(doc: Document): void {
     search.value = '';
     if (next === 'saved') {
       listRequest += 1;
+      failedList = null;
       stations = favorites;
       showBanner('');
       renderList();
@@ -379,6 +402,13 @@ export function initPopup(doc: Document): void {
       listed: false,
     });
     return undefined;
+  });
+
+  doc.defaultView?.addEventListener('online', retryFailedList);
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState === 'visible') {
+      retryFailedList();
+    }
   });
 
   void chrome.permissions

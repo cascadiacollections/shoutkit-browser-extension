@@ -1,3 +1,5 @@
+import { parseCount } from './numbers';
+
 export interface IcyTrack {
   title: string;
   artist: string;
@@ -313,11 +315,11 @@ export async function sniffIcyTitle(
     init.signal = signal;
   }
   const response = await fetchImpl(url, init);
-  const metaint = Number(response.headers.get('icy-metaint'));
+  const metaint = parseCount(response.headers.get('icy-metaint'));
   if (
     !response.ok ||
     !response.body ||
-    !Number.isInteger(metaint) ||
+    metaint === null ||
     metaint <= 0 ||
     metaint > MAX_METAINT
   ) {

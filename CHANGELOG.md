@@ -60,6 +60,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   so audio could start while the popup showed Stopped.
 - A failed storage save after a stream started showed "Couldn't reach Radio Browser" over live
   audio.
+- A stream that dropped while Chrome had stopped the idle service worker stopped for good: the
+  drop message woke the worker before storage loaded and was ignored, and the load then closed the
+  offscreen document. It now reconnects. A song title that woke the worker is shown too.
+- Reconnects follow ShoutKit for Android: once a playlist entry has played, a reconnect goes to
+  that entry only, and Play reads the playlist again. Before anything plays, an entry that does
+  not start within 8 seconds falls over to the next one without spending a reconnect. A stream
+  that never starts gives up after 25 seconds; on Firefox it used to stay "Connecting" for good.
+- After a worker restart, the playing playlist entry, which can carry a session token, replaced
+  the station's URL and was saved with the station and any favorite made from it.
+- The popup now loads a station list that failed again when the browser comes back online or the
+  popup is shown again, instead of keeping the error up.
+- `icy-metaint` and the directory's `Content-Length` are read as plain decimal counts. `0x10`,
+  `+16` or `1.6e1` used to mean 16, and a title was read from the wrong bytes.
 
 ### Removed
 

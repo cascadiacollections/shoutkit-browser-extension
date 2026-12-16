@@ -135,9 +135,16 @@ function fakeDocument() {
     button.dataset['chip'] = name;
     return button;
   });
+  // The window and the document, for `online` and `visibilitychange`.
+  const view = new FakeElement('window');
+  const root = new FakeElement('document');
   return {
     byId,
     chips,
+    defaultView: view,
+    visibilityState: 'visible',
+    addEventListener: (type, listener) => root.addEventListener(type, listener),
+    dispatchDocument: type => root.dispatch(type),
     getElementById: id => byId[id] ?? null,
     querySelectorAll: selector => (selector === '.chips button' ? chips : []),
     createElement: tag =>
@@ -404,6 +411,92 @@ describe('popup', function () {
     expect(images.map(image => image.src)).to.deep.equal([
       'https://example.com/x.png',
     ]);
+  });
+
+  describe('a list that failed to load', function () {
+    function offlineThenOnline() {
+      const state = { online: false, requests: [] };
+      globalThis.chrome = fakeChrome(async message => {
+        state.requests.push(message.type);
+        if (message.type === 'snapshot' || state.online) {
+          return response(
+            [stationNamed('Back FM', 'back-fm')],
+            message.type !== 'snapshot'
+          );
+        }
+        return {
+          ...response([], false),
+          ok: false,
+          error:
+            "Couldn't reach Radio Browser. Check your connection and try again.",
+        };
+      });
+      return state;
+    }
+
+    it('loads again when the browser comes back online', async function () {
+      const state = offlineThenOnline();
+      const doc = fakeDocument();
+      initPopup(doc);
+      await settle();
+      expect(doc.byId['banner'].hidden).to.equal(false);
+
+      state.online = true;
+      doc.defaultView.dispatch('online');
+      await settle();
+      expect(doc.byId['banner'].hidden).to.equal(true);
+      expect(listNames(doc).join(' ')).to.include('Back FM');
+      expect(state.requests.filter(type => type === 'top')).to.have.length(2);
+    });
+
+    it('loads the failed genre again when the popup is shown again', async function () {
+      const state = offlineThenOnline();
+      const doc = fakeDocument();
+      initPopup(doc);
+      await settle();
+      doc.chips[3].click();
+      await settle();
+      expect(doc.byId['banner'].hidden).to.equal(false);
+
+      state.online = true;
+      doc.visibilityState = 'hidden';
+      doc.dispatchDocument('visibilitychange');
+      await settle();
+      expect(state.requests.filter(type => type === 'tag')).to.have.length(1);
+      doc.visibilityState = 'visible';
+      doc.dispatchDocument('visibilitychange');
+      await settle();
+      expect(state.requests.filter(type => type === 'tag')).to.have.length(2);
+      expect(doc.byId['banner'].hidden).to.equal(true);
+      expect(listNames(doc).join(' ')).to.include('Back FM');
+    });
+
+    it('sends nothing on return when the list loaded', async function () {
+      const state = offlineThenOnline();
+      state.online = true;
+      const doc = fakeDocument();
+      initPopup(doc);
+      await settle();
+      const before = state.requests.length;
+      doc.defaultView.dispatch('online');
+      doc.dispatchDocument('visibilitychange');
+      await settle();
+      expect(state.requests.length).to.equal(before);
+    });
+
+    it('does not reload a failed list the listener has left', async function () {
+      const state = offlineThenOnline();
+      const doc = fakeDocument();
+      initPopup(doc);
+      await settle();
+      doc.chips[1].click();
+      await settle();
+      const before = state.requests.length;
+      state.online = true;
+      doc.defaultView.dispatch('online');
+      await settle();
+      expect(state.requests.length).to.equal(before);
+    });
   });
 
   it('announces errors to screen readers', function () {

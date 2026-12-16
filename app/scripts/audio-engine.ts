@@ -11,6 +11,29 @@ const SNIFF_INTERVAL_MS = 45_000;
 const MAX_SNIFF_FAILURES = 2;
 
 /**
+ * How long one playlist entry may take to start before the next is tried.
+ * Falling over before anything has played does not spend a reconnect.
+ */
+export const ENTRY_STALL_MS = 8000;
+
+/**
+ * How long one play() may take in all, playlist read included. It stays
+ * under Chrome's 30 s, after which an offscreen document that plays no audio
+ * is closed. The last entry gets what is left; a stream that has not
+ * started by then is silenced and the play fails, so a reconnect is spent.
+ */
+export const CONNECT_DEADLINE_MS = 25_000;
+
+export const STREAM_STALLED = 'Timed out starting playback';
+
+export interface DomAudioPlayerOptions {
+  entryStallMs?: number;
+  connectDeadlineMs?: number;
+  /** Milliseconds on a clock that only moves forward. */
+  now?: () => number;
+}
+
+/**
  * Plays a stream with the document's audio element and reads ICY titles on a
  * short-lived side request. Used in the Chrome offscreen document and, where
  * the background context still has a DOM, directly in that background page.
@@ -31,6 +54,15 @@ export class DomAudioPlayer implements Player {
   #live = false;
   /** Bumped by every stop, so a play queued before it never starts. */
   #stops = 0;
+  readonly #entryStallMs: number;
+  readonly #connectDeadlineMs: number;
+  readonly #now: () => number;
+
+  constructor(options: DomAudioPlayerOptions = {}) {
+    this.#entryStallMs = options.entryStallMs ?? ENTRY_STALL_MS;
+    this.#connectDeadlineMs = options.connectDeadlineMs ?? CONNECT_DEADLINE_MS;
+    this.#now = options.now ?? ((): number => performance.now());
+  }
 
   setListener(listener: PlayerListener | null): void {
     this.#listener = listener;
@@ -79,6 +111,7 @@ export class DomAudioPlayer implements Player {
 
   async #play(url: string): Promise<void> {
     const token = ++this.#token;
+    const deadline = this.#now() + this.#connectDeadlineMs;
     this.#intentional = false;
     this.#url = url;
     this.#sniffFailures = 0;
@@ -104,11 +137,21 @@ export class DomAudioPlayer implements Player {
       }
     }
     let failure: unknown = null;
-    for (const stream of streams) {
+    for (const [index, stream] of streams.entries()) {
+      const left = deadline - this.#now();
+      if (left <= 0) {
+        failure = new Error(STREAM_STALLED);
+        break;
+      }
+      // Before anything has played, a stalled entry falls over to the next.
+      const last = index === streams.length - 1;
       this.#url = stream;
       audio.src = stream;
       try {
-        await audio.play();
+        await this.#start(
+          audio,
+          last ? left : Math.min(this.#entryStallMs, left)
+        );
         failure = null;
         break;
       } catch (error) {
@@ -120,6 +163,10 @@ export class DomAudioPlayer implements Player {
     }
     if (failure !== null) {
       this.#url = '';
+      // A stalled entry may still start later: nothing may play now.
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
       if (fromPlaylist) {
         throw new Error(PLAYLIST_STREAMS_FAILED);
       }
@@ -131,6 +178,26 @@ export class DomAudioPlayer implements Player {
     }
     this.#live = true;
     this.#armSniff(this.#url, token, FIRST_SNIFF_MS);
+  }
+
+  /** `audio.play()`, failing once `ms` pass without the stream starting. */
+  #start(audio: HTMLAudioElement, ms: number): Promise<void> {
+    const playing = audio.play();
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(STREAM_STALLED));
+      }, ms);
+      playing.then(
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error instanceof Error ? error : new Error('Playback failed'));
+        }
+      );
+    });
   }
 
   #resolve(url: string): ReturnType<typeof resolveStreams> {
@@ -181,14 +248,16 @@ export class DomAudioPlayer implements Player {
     if (typeof document !== 'undefined' && document.body) {
       document.body.append(audio);
     }
+    // A drop names the entry that was playing: a reconnect goes back to it.
     audio.addEventListener('error', () => {
       const token = this.#token;
+      const url = this.#url;
       queueMicrotask(() => {
         if (token !== this.#token || this.#intentional) {
           return;
         }
         this.#live = false;
-        this.#listener?.unexpectedStop('error');
+        this.#listener?.unexpectedStop('error', url);
       });
     });
     audio.addEventListener('ended', () => {
@@ -196,7 +265,7 @@ export class DomAudioPlayer implements Player {
         return;
       }
       this.#live = false;
-      this.#listener?.unexpectedStop('ended');
+      this.#listener?.unexpectedStop('ended', this.#url);
     });
     this.#audio = audio;
     return audio;

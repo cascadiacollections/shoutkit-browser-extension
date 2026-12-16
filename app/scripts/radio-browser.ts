@@ -1,3 +1,4 @@
+import { parseCount } from './numbers';
 import { DIRECTORY_MAX_ATTEMPTS, directoryRetryDelayMs } from './retry';
 import {
   mapStation,
@@ -180,8 +181,8 @@ export async function readCappedText(
 ): Promise<string> {
   const tooLarge = (): DirectoryError =>
     new DirectoryError('Directory response was too large', true);
-  const declared = Number(response.headers.get('Content-Length') ?? '');
-  if (Number.isFinite(declared) && declared > maxBytes) {
+  const declared = parseCount(response.headers.get('Content-Length'));
+  if (declared !== null && declared > maxBytes) {
     await response.body?.cancel().catch(() => undefined);
     throw tooLarge();
   }
