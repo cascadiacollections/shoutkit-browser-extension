@@ -51,6 +51,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A preset of either URL would only surface an error, including if someone tapped it "in case it
   returns." If S.I.R comes back, add a curated station or let Radio Browser list it.
 
+### Fixed
+
+These match the same fixes in ShoutKit for Android (#382) and iOS (#324).
+
+- A station that hung up a few seconds after every rejoin was retried forever, because reaching Live
+  refunded all three reconnect attempts. The budget now comes back only after the stream stays up
+  for 30 seconds. A quicker drop spends from the same three attempts, and then the error with Retry
+  shows. Pressing play still starts a fresh budget.
+- Radio Browser: an HTML page, plain text or an empty body served with status 200 (a proxy error
+  page, a parked mirror) ended the request. It now fails over to the next mirror. JSON that is not a
+  station list still fails once.
+- Radio Browser: response bodies had no size limit. They are now read as a stream and a body over 4
+  MiB fails over without being read further, or unread if `Content-Length` is already too large. A
+  connection that drops mid-body also fails over now.
+- Radio Browser: with three or more discovered mirrors, the last-resort mirror
+  `all.api.radio-browser.info` was never tried. The last of the three attempts now goes there.
+- Radio Browser: the fallback mirrors `at1` and `nl1` no longer resolve (checked 2026-12-15), so
+  each cost a failover attempt. They are dropped; `de1`, `de2` and `all.api` remain.
+- Radio Browser: a clock set back kept the mirror list and the one-minute Popular cache fresh for
+  the whole jump. An entry dated in the future is now stale.
+- Already correct, now covered by tests: a mistyped or `null` field or a `null` record skips that
+  record only; padded `url`, `url_resolved` and station IDs are trimmed; a `"name": null` entry in
+  the server list is skipped without losing the rest; stations with a blank name or no station ID
+  are not listed.
+
 ### Changed (earlier unreleased maintenance)
 
 - **Modernized Chrome type definitions**: Migrated from deprecated `@types/chrome` (0.1.34) to
