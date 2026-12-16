@@ -1,5 +1,6 @@
 import type { PlaybackSnapshot } from './badge';
 import { sanitizeStationList, toggleFavorite } from './favorites';
+import { playlistFailure } from './playlist';
 import { canRetryStream, streamRetryDelayMs } from './retry';
 import type { RadioBrowserClient } from './radio-browser';
 import { stationFromUnknown, type Station } from './stations';
@@ -290,7 +291,7 @@ export class ShoutKitController {
     await this.#persist();
   }
 
-  async #recover(generation: number, _reason: string): Promise<void> {
+  async #recover(generation: number, reason: string): Promise<void> {
     if (generation !== this.#generation) {
       return;
     }
@@ -299,11 +300,14 @@ export class ShoutKitController {
       this.#set({ phase: 'error', statusText: 'This station is unavailable.' });
       return;
     }
-    if (!canRetryStream(this.#snapshot.retryCount)) {
+    // A playlist failure says what went wrong; an unusable playlist is not
+    // retried, since a reconnect would read the same list.
+    const playlist = playlistFailure(reason);
+    if (playlist?.final || !canRetryStream(this.#snapshot.retryCount)) {
       await this.#player.stop().catch(() => undefined);
       this.#set({
         phase: 'error',
-        statusText: 'This station is unavailable.',
+        statusText: playlist ? reason : 'This station is unavailable.',
       });
       return;
     }
