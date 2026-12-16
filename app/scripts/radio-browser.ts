@@ -20,11 +20,14 @@ import { USER_AGENT } from './version';
 export const ALL_MIRRORS = 'https://all.api.radio-browser.info';
 export const DISCOVERY_URL = `${ALL_MIRRORS}/json/servers`;
 
+/**
+ * Used when discovery fails. `at1` and `nl1` no longer resolve (checked
+ * 2026-12-15), so each cost a failover attempt; they were dropped, as in
+ * ShoutKit for Android.
+ */
 export const FALLBACK_MIRRORS: readonly string[] = [
   'https://de1.api.radio-browser.info',
   'https://de2.api.radio-browser.info',
-  'https://at1.api.radio-browser.info',
-  'https://nl1.api.radio-browser.info',
   ALL_MIRRORS,
 ];
 
@@ -36,6 +39,12 @@ const HOST_NAME =
 const DISCOVERY_TTL_MS = 24 * 60 * 60 * 1000;
 const DISCOVERY_FAILURE_TTL_MS = 10 * 60 * 1000;
 const TOP_CACHE_TTL_MS = 60 * 1000;
+
+/**
+ * The largest real answer, 100 stations, is a few hundred kB. A body over
+ * this is not read further and the request fails over to the next mirror.
+ */
+export const MAX_DIRECTORY_BODY_BYTES = 4 * 1024 * 1024;
 
 export class DirectoryError extends Error {
   readonly retryable: boolean;
@@ -121,6 +130,91 @@ export function orderMirrors(
     unique[swap] = current;
   }
   return [...unique, ALL_MIRRORS];
+}
+
+/**
+ * True when `storedAt` is less than `ttlMs` ago. A time in the future (the
+ * clock was set back) is stale, or a day back would keep a day-old entry.
+ */
+export function isFresh(storedAt: number, now: number, ttlMs: number): boolean {
+  const age = now - storedAt;
+  return age >= 0 && age < ttlMs;
+}
+
+/**
+ * The mirror for one attempt. `orderMirrors` puts `all.api.radio-browser.info`
+ * last; with more mirrors than attempts, the last attempt goes there so a
+ * stale discovered list can still reach a healthy mirror.
+ */
+export function mirrorForAttempt(
+  mirrors: readonly string[],
+  attempt: number,
+  attempts: number = DIRECTORY_MAX_ATTEMPTS
+): string {
+  if (mirrors.length > attempts && attempt === attempts - 1) {
+    return mirrors.at(-1) ?? ALL_MIRRORS;
+  }
+  return mirrors[attempt % mirrors.length] ?? ALL_MIRRORS;
+}
+
+/**
+ * Whether a body could be a JSON answer at all. An HTML error page or a
+ * parked mirror served with 200 is the mirror's fault (over HTTPS it is not a
+ * captive portal), so it fails over instead of ending the request.
+ */
+export function looksLikeJson(body: string): boolean {
+  const first = body
+    .replace(/^\uFEFF/, '')
+    .trimStart()
+    .charAt(0);
+  return first === '[' || first === '{';
+}
+
+/**
+ * Read a body as text, streamed, stopping once it passes `maxBytes`. A
+ * `Content-Length` already over the cap is refused before reading.
+ */
+export async function readCappedText(
+  response: Response,
+  maxBytes: number = MAX_DIRECTORY_BODY_BYTES
+): Promise<string> {
+  const tooLarge = (): DirectoryError =>
+    new DirectoryError('Directory response was too large', true);
+  const declared = Number(response.headers.get('Content-Length') ?? '');
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  const stream = response.body;
+  if (!stream) {
+    return '';
+  }
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        break;
+      }
+      total += chunk.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+  } catch (error) {
+    if (error instanceof DirectoryError) {
+      throw error;
+    }
+    // The connection dropped or timed out mid-body: another mirror may work.
+    const message = error instanceof Error ? error.message : 'Read failed';
+    throw new DirectoryError(message, true);
+  }
+  return text + decoder.decode();
 }
 
 export function parseStationList(body: string): Station[] {
@@ -229,7 +323,8 @@ export interface RadioBrowserDeps {
 
 interface MirrorSnapshot {
   bases: string[];
-  expiresAt: number;
+  storedAt: number;
+  ttlMs: number;
 }
 
 /**
@@ -275,7 +370,7 @@ export class RadioBrowserClient {
     if (
       cached &&
       cached.limit >= clamped &&
-      this.#now() - cached.at < TOP_CACHE_TTL_MS
+      isFresh(cached.at, this.#now(), TOP_CACHE_TTL_MS)
     ) {
       return cached.stations.slice(0, clamped);
     }
@@ -333,7 +428,7 @@ export class RadioBrowserClient {
     const mirrors = await this.#mirrorList();
     let last: DirectoryError | null = null;
     for (let attempt = 0; attempt < DIRECTORY_MAX_ATTEMPTS; attempt += 1) {
-      const base = mirrors[attempt % mirrors.length] ?? ALL_MIRRORS;
+      const base = mirrorForAttempt(mirrors, attempt);
       try {
         const body = await this.#fetchText(pathFor(base));
         return parse(body);
@@ -353,7 +448,7 @@ export class RadioBrowserClient {
 
   async #mirrorList(): Promise<string[]> {
     const cached = this.#mirrors;
-    if (cached && this.#now() < cached.expiresAt) {
+    if (cached && isFresh(cached.storedAt, this.#now(), cached.ttlMs)) {
       return orderMirrors(cached.bases, this.#random);
     }
     try {
@@ -364,13 +459,15 @@ export class RadioBrowserClient {
       }
       this.#mirrors = {
         bases: discovered,
-        expiresAt: this.#now() + DISCOVERY_TTL_MS,
+        storedAt: this.#now(),
+        ttlMs: DISCOVERY_TTL_MS,
       };
       return orderMirrors(discovered, this.#random);
     } catch {
       this.#mirrors = {
         bases: [...FALLBACK_MIRRORS],
-        expiresAt: this.#now() + DISCOVERY_FAILURE_TTL_MS,
+        storedAt: this.#now(),
+        ttlMs: DISCOVERY_FAILURE_TTL_MS,
       };
       return orderMirrors(FALLBACK_MIRRORS, this.#random);
     }
@@ -398,11 +495,14 @@ export class RadioBrowserClient {
         response.status
       );
     }
-    const body = await response.text();
+    const body = await readCappedText(response);
     if (body.trim() === '') {
       throw new DirectoryError('Directory returned an empty body', true);
     }
-    return body;
+    if (!looksLikeJson(body)) {
+      throw new DirectoryError('Directory returned a page, not JSON', true);
+    }
+    return body.replace(/^\uFEFF/, '');
   }
 }
 
