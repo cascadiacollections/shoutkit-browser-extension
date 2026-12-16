@@ -30,7 +30,10 @@ ShoutKit on other platforms: [iOS and Apple TV](https://github.com/cascadiacolle
 - No accounts, no analytics, no API keys
 
 HLS (`.m3u8`) stations are skipped. Chrome's audio element does not play them; the native ShoutKit
-apps use a platform player that does.
+apps use a platform player that does. Stations whose URL is a playlist (`.pls`, `.m3u`, `.xspf`,
+`.asx`) are read before playing, and their entries are tried in order. A playlist is only read if
+its server allows it (CORS) or the optional all-sites permission behind "Enable song titles" has
+been granted.
 
 ## Install from source
 

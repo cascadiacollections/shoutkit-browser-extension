@@ -8,6 +8,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Stations whose stream URL is a playlist now play. A `.pls`, `.m3u`, `.xspf`, or `.asx` URL, or one
+  served as `audio/x-scpls`, `audio/x-mpegurl`, `application/xspf+xml`, or `video/x-ms-asf`, is
+  fetched by the audio player (the offscreen document on Chromium, the background page on Firefox)
+  and its entries are tried in order. Each entry must pass the station stream rules: `http:` or
+  `https:`, no user name or password. Limits: a 64 KiB body, 8 seconds for the whole lookup, two
+  levels of nested playlists, five entries tried in all, and a playlist that points to itself is
+  skipped. URLs with no extension are checked by Content-Type for at most 3 seconds; if that check
+  fails they play as before. Audio files (`.mp3`, `.aac`, `.ogg`, …) are not checked.
+- Playlist failures say what went wrong in the popup: no playable entry, an HLS-only station, a
+  playlist that is too large, or one that could not be loaded. The first three are not retried.
+- HLS is still refused. A station URL ending in `.m3u8` is still skipped by name; an `.m3u8` entry
+  inside a playlist is read and refused only if it is HLS (`#EXT-X-` tags), so a plain M3U saved as
+  `.m3u8` plays.
+
 ### Changed
 
 - **Oxlint 1.98.0** and **Oxfmt 0.83.0**. Oxfmt replaces Prettier for `format`, `format:check`, and
