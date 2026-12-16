@@ -36,6 +36,20 @@ class FakeElement {
     this.ownText = String(value);
   }
 
+  // Station names and ICY titles come from strangers. The popup must never
+  // parse them as markup.
+  set innerHTML(_value) {
+    throw new Error('popup used innerHTML');
+  }
+
+  set outerHTML(_value) {
+    throw new Error('popup used outerHTML');
+  }
+
+  insertAdjacentHTML() {
+    throw new Error('popup used insertAdjacentHTML');
+  }
+
   setAttribute(name, value) {
     this.attributes[name] = String(value);
   }
@@ -341,6 +355,55 @@ describe('popup', function () {
     expect(banner.hidden).to.equal(false);
     expect(banner.textContent).to.not.equal('');
     expect(listNames(doc).join(' ')).to.not.include('Loading');
+  });
+
+  it('shows markup in station names and song titles as text', async function () {
+    const markup = '<img src=x onerror="alert(1)">';
+    const hostile = {
+      ...stationNamed(`${markup} FM`, 'hostile'),
+      favicon: 'https://example.com/x.png',
+    };
+    let push = () => {};
+    globalThis.chrome = {
+      ...fakeChrome(async () => response([hostile])),
+    };
+    globalThis.chrome.runtime.onMessage = {
+      addListener: listener => {
+        push = listener;
+      },
+    };
+    const doc = fakeDocument();
+    initPopup(doc);
+    await settle();
+    expect(listNames(doc).join(' ')).to.include(`${markup} FM`);
+
+    push({
+      target: 'popup',
+      type: 'state',
+      snapshot: {
+        phase: 'playing',
+        station: hostile,
+        trackTitle: `</p><script>alert(1)</script>`,
+        trackArtist: markup,
+        retryCount: 0,
+        statusText: 'Live',
+      },
+      favorites: [hostile],
+    });
+    expect(doc.byId['station-name'].textContent).to.equal(`${markup} FM`);
+    expect(doc.byId['track-name'].textContent).to.equal(
+      `${markup} — </p><script>alert(1)</script>`
+    );
+    // Images only ever load a favicon over https.
+    const images = [];
+    const walk = node => {
+      if (node.tagName === 'IMG') images.push(node);
+      node.children.forEach(walk);
+    };
+    walk(doc.byId['list']);
+    expect(images.map(image => image.src)).to.deep.equal([
+      'https://example.com/x.png',
+    ]);
   });
 
   it('announces errors to screen readers', function () {
