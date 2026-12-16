@@ -49,6 +49,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Playlists: a hostile `.asx` body could stall the audio player. The ASX tag regex rescanned up to
+  2000 characters from every `<ref `, about 50 ms per 64 KiB body on a desktop CPU and more on slow
+  ones. ASX and XSPF tags are now found with linear scans that read the same entries.
 - Song titles: unquoted values with spaces or commas (`StreamTitle=Earth, Wind & Fire - September;`)
   were cut at the first space; `' - Title'` showed a leading dash; iHeart's nested cue block was
   shown as the song; Triton `text="Artist - Song"` cues were dropped; Latin-1 metadata showed `�`.
