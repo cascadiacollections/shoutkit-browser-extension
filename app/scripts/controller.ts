@@ -41,10 +41,20 @@ export interface ShoutKitControllerDeps {
   player: Player;
   store: LibraryStore;
   sleep?: (ms: number) => Promise<void>;
+  /** Milliseconds on a clock that only moves forward. */
+  now?: () => number;
   onChange?: (snapshot: PlaybackSnapshot) => void;
 }
 
 const LIST_LIMIT = 25;
+
+/**
+ * How long a stream must stay up before its next drop gets a fresh reconnect
+ * budget. A station that hangs up a few seconds after every rejoin spends
+ * from the same three attempts and then shows the error with Retry, as in
+ * ShoutKit for iOS and Android.
+ */
+export const STABLE_PLAYBACK_MS = 30_000;
 
 function emptySnapshot(): PlaybackSnapshot {
   return {
@@ -66,12 +76,15 @@ export class ShoutKitController {
   readonly #player: Player;
   readonly #store: LibraryStore;
   readonly #sleep: (ms: number) => Promise<void>;
+  readonly #now: () => number;
   readonly #onChange: ((snapshot: PlaybackSnapshot) => void) | null;
   #snapshot: PlaybackSnapshot = emptySnapshot();
   #favorites: Station[] = [];
   #generation = 0;
   #resolvedUrl = '';
   #ready: Promise<void> = Promise.resolve();
+  /** When the phase last became 'playing', on `#now`. */
+  #playingSince = 0;
 
   constructor(deps: ShoutKitControllerDeps) {
     this.#directory = deps.directory;
@@ -82,6 +95,7 @@ export class ShoutKitController {
         setTimeout(resolve, ms);
       });
     this.#sleep = deps.sleep ?? defaultSleep;
+    this.#now = deps.now ?? ((): number => performance.now());
     this.#onChange = deps.onChange ?? null;
     this.#player.setListener({
       unexpectedStop: reason => {
@@ -284,7 +298,6 @@ export class ShoutKitController {
     this.#set({
       phase: 'playing',
       station: resolved,
-      retryCount: 0,
       statusText: 'Live',
     });
     await this.#persist();
@@ -293,6 +306,13 @@ export class ShoutKitController {
   async #recover(generation: number, _reason: string): Promise<void> {
     if (generation !== this.#generation) {
       return;
+    }
+    if (
+      this.#snapshot.phase === 'playing' &&
+      this.#now() - this.#playingSince >= STABLE_PLAYBACK_MS
+    ) {
+      // Reaching 'playing' does not refund the budget; staying up does.
+      this.#snapshot = { ...this.#snapshot, retryCount: 0 };
     }
     const station = this.#snapshot.station;
     if (!station) {
@@ -331,7 +351,11 @@ export class ShoutKitController {
   }
 
   #set(partial: Partial<PlaybackSnapshot>): void {
+    const wasPlaying = this.#snapshot.phase === 'playing';
     this.#snapshot = { ...this.#snapshot, ...partial };
+    if (this.#snapshot.phase === 'playing' && !wasPlaying) {
+      this.#playingSince = this.#now();
+    }
     this.#onChange?.(this.snapshot());
   }
 }
