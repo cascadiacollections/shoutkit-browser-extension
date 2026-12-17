@@ -4,6 +4,7 @@ import {
   mapStation,
   isRadioBrowserUuid,
   isPlayableStreamUrl,
+  MAX_STREAM_URL_LENGTH,
   type Station,
 } from './stations';
 import { USER_AGENT } from './version';
@@ -248,8 +249,10 @@ export function parseClickUrl(body: string): string {
   if (!parsed || typeof parsed !== 'object') {
     throw new DirectoryError('Click response was empty', false);
   }
-  const url = (parsed as Record<string, unknown>)['url'];
-  if (typeof url !== 'string' || !isPlayableStreamUrl(url)) {
+  const raw = (parsed as Record<string, unknown>)['url'];
+  // Trimmed as a directory record's URL is, so both read the same text.
+  const url = typeof raw === 'string' ? raw.trim() : '';
+  if (url.length > MAX_STREAM_URL_LENGTH || !isPlayableStreamUrl(url)) {
     throw new DirectoryError('Click response had no stream', false);
   }
   return url;

@@ -63,19 +63,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   so audio could start while the popup showed Stopped.
 - A failed storage save after a stream started showed "Couldn't reach Radio Browser" over live
   audio.
-- A stream that dropped while Chrome had stopped the idle service worker stopped for good: the
-  drop message woke the worker before storage loaded and was ignored, and the load then closed the
+- A stream that dropped while Chrome had stopped the idle service worker stopped for good: the drop
+  message woke the worker before storage loaded and was ignored, and the load then closed the
   offscreen document. It now reconnects. A song title that woke the worker is shown too.
-- Reconnects follow ShoutKit for Android: once a playlist entry has played, a reconnect goes to
-  that entry only, and Play reads the playlist again. Before anything plays, an entry that does
-  not start within 8 seconds falls over to the next one without spending a reconnect. A stream
-  that never starts gives up after 25 seconds; on Firefox it used to stay "Connecting" for good.
-- After a worker restart, the playing playlist entry, which can carry a session token, replaced
-  the station's URL and was saved with the station and any favorite made from it.
+- Reconnects follow ShoutKit for Android: once a playlist entry has played, a reconnect goes to that
+  entry only, and Play reads the playlist again. Before anything plays, an entry that does not start
+  within 8 seconds falls over to the next one without spending a reconnect. A stream that never
+  starts gives up after 25 seconds; on Firefox it used to stay "Connecting" for good.
+- After a worker restart, the playing playlist entry, which can carry a session token, replaced the
+  station's URL and was saved with the station and any favorite made from it.
 - The popup now loads a station list that failed again when the browser comes back online or the
   popup is shown again, instead of keeping the error up.
-- `icy-metaint` and the directory's `Content-Length` are read as plain decimal counts. `0x10`,
-  `+16` or `1.6e1` used to mean 16, and a title was read from the wrong bytes.
+- `icy-metaint` and the directory's `Content-Length` are read as plain decimal counts. `0x10`, `+16`
+  or `1.6e1` used to mean 16, and a title was read from the wrong bytes.
+- Station addresses follow the same host rules as ShoutKit for iOS and Android
+  (cascadiacollections/shoutkit#331), in every place one is read: the directory, click reports,
+  playlist entries, and stored favorites. A new differential test (`test/url-rules.test.mjs`) feeds
+  one address to all of them and fails when they disagree. Refused now:
+  - A host with a percent escape (`http://%41.example`, `http://İ%6B`). The browser decoded it to
+    another name, `a.example` or `xn--ik-rub`. An IPv6 zone (`%25en0`), which iOS allows, was
+    already refused by every browser.
+  - An internationalized label whose punycode does not decode (`xn--a.example`, `xn--`). Chrome
+    keeps these as written. A label that decodes to something odd, such as `xn--l(-0fu`, still
+    plays, as on iOS. A label that starts `xn--xn--` is refused, because Chrome takes it and Node's
+    URL parser, which runs the tests, does not.
+  - A host that IDNA maps into a quote or backtick (`http://＂` is `http://"/`). A playlist entry
+    with that host was refused when it was read again.
+  - A host Chrome writes with `%20` (`http://` and a no-break space).
+  - A byte-order mark inside a host (`http://1.` and U+FEFF, then `/live`), which IDNA drops. At the
+    end of an address it is padding and is trimmed, as before.
+  - Anything written beside an IPv6 literal's brackets, which Chrome drops and Node refuses.
+- A stream URL over 2000 characters from the directory or storage was cut to 2000 and could become
+  another address that still passed. It is now refused, as a playlist entry that long already was.
+  Click reports are trimmed as directory records are.
 
 ### Removed
 

@@ -1,3 +1,5 @@
+import { hasPlainWrittenHost, hasValidHostName } from './hosts';
+
 export interface Station {
   id: string;
   name: string;
@@ -17,6 +19,12 @@ export function isRadioBrowserUuid(id: string): boolean {
   return RADIO_BROWSER_UUID.test(id);
 }
 
+/**
+ * Whether `value` may be handed to the audio element: http(s), no user name
+ * or password, and a host that is written as itself, holds no `%` and
+ * whose punycode decodes (see hosts.ts). Every way a stream URL arrives
+ * goes through this.
+ */
 export function isPlayableStreamUrl(value: string): boolean {
   try {
     const url = new URL(value);
@@ -26,7 +34,7 @@ export function isPlayableStreamUrl(value: string): boolean {
     if (url.username || url.password) {
       return false;
     }
-    return url.hostname.length > 0;
+    return hasValidHostName(url.hostname) && hasPlainWrittenHost(value);
   } catch {
     return false;
   }
@@ -38,6 +46,19 @@ function isHls(streamUrl: string, hlsFlag: unknown): boolean {
   }
   const path = streamUrl.toLowerCase().split('?')[0] ?? '';
   return path.endsWith('.m3u8');
+}
+
+/** The longest stream URL kept, as for a playlist entry. */
+export const MAX_STREAM_URL_LENGTH = 2000;
+
+/**
+ * A stream URL, trimmed, or '' when it is longer than the cap. Cutting it to
+ * the cap instead, as other text is, made a different URL that could still
+ * pass the stream rules; a playlist entry that long is refused.
+ */
+function streamText(value: unknown): string {
+  const raw = text(value, Number.POSITIVE_INFINITY);
+  return raw.length > MAX_STREAM_URL_LENGTH ? '' : raw;
 }
 
 function text(value: unknown, max: number): string {
@@ -85,7 +106,7 @@ export function stationFromUnknown(value: unknown): Station | null {
   const raw = value as Record<string, unknown>;
   const id = text(raw['id'], 80);
   const name = text(raw['name'], 200);
-  const streamUrl = text(raw['streamUrl'], 2000);
+  const streamUrl = streamText(raw['streamUrl']);
   if (!STATION_ID.test(id) || !name || !isPlayableStreamUrl(streamUrl)) {
     return null;
   }
@@ -116,8 +137,8 @@ export function mapStation(value: unknown): Station | null {
     return null;
   }
   const raw = value as Record<string, unknown>;
-  const resolved = text(raw['url_resolved'], 2000);
-  const original = text(raw['url'], 2000);
+  const resolved = streamText(raw['url_resolved']);
+  const original = streamText(raw['url']);
   const streamUrl = resolved || original;
   return stationFromUnknown({
     id: text(raw['stationuuid'], 80),
