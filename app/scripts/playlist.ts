@@ -1,3 +1,4 @@
+import { hasPlainWrittenHost } from './hosts';
 import { isPlayableStreamUrl } from './stations';
 
 /**
@@ -478,6 +479,12 @@ export function entryUrl(raw: string, base: string): string | null {
       /^[^/?#]*=/.test(value))
   ) {
     // `&xxe;`, `File1=http://…`, `Title=…`: not a path.
+    return null;
+  }
+  // The host is checked as written: the parsed URL has already decoded
+  // `%41.example` to `a.example`. A scheme-relative entry (`//host/live`)
+  // brings its own host too.
+  if (!hasPlainWrittenHost(value)) {
     return null;
   }
   let url: URL;
