@@ -1,6 +1,9 @@
 /// <reference types="chrome-types" />
 
+import { CONNECT_DEADLINE_MS, STREAM_STALLED } from './audio-engine';
 import type { Player, PlayerListener } from './controller';
+
+const PLAY_ANSWER_TIMEOUT_MS = CONNECT_DEADLINE_MS + 5000;
 
 interface PendingPlay {
   request: number;
@@ -49,7 +52,8 @@ export class OffscreenPlayer implements Player {
       if (message.event === 'ended') {
         const detail =
           typeof message.detail === 'string' ? message.detail : 'ended';
-        this.#listener?.unexpectedStop(detail);
+        const url = typeof message.url === 'string' ? message.url : '';
+        this.#listener?.unexpectedStop(detail, url);
       } else if (message.event === 'metadata') {
         this.#listener?.metadata({
           title: typeof message.title === 'string' ? message.title : '',
@@ -125,9 +129,11 @@ export class OffscreenPlayer implements Player {
     // in flight, before it is awaited below. Without a handler by then, Chrome
     // logged "Uncaught (in promise) Error: stopped" on the extension.
     result.catch(() => undefined);
+    // The document gives up first (CONNECT_DEADLINE_MS). This only catches a
+    // document that went away, which Chrome does after 30 s without audio.
     const timeout = setTimeout(() => {
-      this.#rejectPending(request, new Error('Timed out starting playback'));
-    }, 20_000);
+      this.#rejectPending(request, new Error(STREAM_STALLED));
+    }, PLAY_ANSWER_TIMEOUT_MS);
     try {
       try {
         await chrome.runtime.sendMessage({

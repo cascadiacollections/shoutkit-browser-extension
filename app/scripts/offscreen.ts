@@ -9,12 +9,13 @@ function detailOf(error: unknown): string {
 function startOffscreen(): void {
   const engine = new DomAudioPlayer();
   engine.setListener({
-    unexpectedStop: reason => {
+    unexpectedStop: (reason, url) => {
       void chrome.runtime
         .sendMessage({
           target: 'offscreen-player',
           event: 'ended',
           detail: reason,
+          url: url ?? '',
         })
         .catch(() => undefined);
     },

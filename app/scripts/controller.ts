@@ -3,11 +3,16 @@ import { sanitizeStationList, toggleFavorite } from './favorites';
 import { playlistFailure } from './playlist';
 import { canRetryStream, streamRetryDelayMs } from './retry';
 import type { RadioBrowserClient } from './radio-browser';
-import { stationFromUnknown, type Station } from './stations';
+import {
+  isPlayableStreamUrl,
+  stationFromUnknown,
+  type Station,
+} from './stations';
 import type { IcyTrack } from './icy';
 
 export interface PlayerListener {
-  unexpectedStop: (reason: string) => void;
+  /** `url` is the stream that was playing: a playlist's entry, not the list. */
+  unexpectedStop: (reason: string, url?: string) => void;
   metadata: (track: IcyTrack) => void;
 }
 
@@ -88,7 +93,22 @@ export class ShoutKitController {
    */
   #favoritesLoaded = false;
   #generation = 0;
+  /**
+   * What a reconnect plays: the station's stream as Radio Browser resolved
+   * it, then, once a playlist entry has played, that entry. The station
+   * itself keeps its own URL, which is what is saved: an entry can carry a
+   * session token and stop working.
+   */
   #resolvedUrl = '';
+  /**
+   * True while `start` loads. Chrome stops an idle worker while the
+   * offscreen document keeps playing, and the document's next message (a
+   * drop or a title) wakes it before storage has loaded. Those are kept here
+   * and applied once the load knows the station.
+   */
+  #starting = false;
+  #earlyDrop: { reason: string; url: string } | null = null;
+  #earlyTrack: IcyTrack | null = null;
   #ready: Promise<void> = Promise.resolve();
   /** When the phase last became 'playing', on `#now`. */
   #playingSince = 0;
@@ -105,13 +125,21 @@ export class ShoutKitController {
     this.#now = deps.now ?? ((): number => performance.now());
     this.#onChange = deps.onChange ?? null;
     this.#player.setListener({
-      unexpectedStop: reason => {
+      unexpectedStop: (reason, url) => {
+        if (this.#starting) {
+          this.#earlyDrop = { reason, url: url ?? '' };
+          return;
+        }
         if (this.#snapshot.phase !== 'playing') {
           return;
         }
-        void this.#recover(this.#generation, reason);
+        this.#dropped(reason, url ?? '');
       },
       metadata: track => {
+        if (this.#starting) {
+          this.#earlyTrack = track;
+          return;
+        }
         if (this.#snapshot.phase !== 'playing') {
           return;
         }
@@ -130,7 +158,12 @@ export class ShoutKitController {
    * public action waits for it (see `ready`).
    */
   start(): Promise<void> {
-    const loading = this.#load();
+    this.#starting = true;
+    const loading = this.#load().finally(() => {
+      this.#starting = false;
+      this.#earlyDrop = null;
+      this.#earlyTrack = null;
+    });
     this.#ready = loading.catch(() => undefined);
     return loading;
   }
@@ -149,17 +182,40 @@ export class ShoutKitController {
     if (this.#player.current) {
       live = await this.#player.current().catch(() => '');
     }
+    // No await from here on, so nothing more can arrive early.
+    const drop = this.#earlyDrop;
+    const track = this.#earlyTrack;
+    this.#starting = false;
     if (live && last) {
       // The worker restarted while the offscreen document kept playing.
       this.#resolvedUrl = live;
       this.#set({
         phase: 'playing',
-        station: { ...last, streamUrl: live },
-        trackTitle: '',
-        trackArtist: '',
+        station: last,
+        trackTitle: track?.title ?? '',
+        trackArtist: track?.artist ?? '',
         retryCount: 0,
         statusText: 'Live',
       });
+      if (drop) {
+        this.#dropped(drop.reason, drop.url || live);
+      }
+      return;
+    }
+    if (drop && last) {
+      // The drop is what woke the worker: reconnect as an awake worker would,
+      // with a fresh budget, instead of closing the document.
+      this.#generation += 1;
+      this.#resolvedUrl = '';
+      this.#snapshot = {
+        ...this.#snapshot,
+        phase: 'connecting',
+        station: last,
+        trackTitle: '',
+        trackArtist: '',
+        retryCount: 0,
+      };
+      this.#dropped(drop.reason, drop.url);
       return;
     }
     if (this.#player.current) {
@@ -308,6 +364,7 @@ export class ShoutKitController {
     reportClick: boolean
   ): Promise<void> {
     let resolved = station;
+    let streamUrl = station.streamUrl;
     if (reportClick) {
       try {
         resolved = await this.#directory.resolveStream(station);
@@ -318,12 +375,13 @@ export class ShoutKitController {
         return;
       }
       this.#resolvedUrl = resolved.streamUrl;
+      streamUrl = resolved.streamUrl;
       this.#set({ station: resolved });
     } else if (this.#resolvedUrl) {
-      resolved = { ...station, streamUrl: this.#resolvedUrl };
+      streamUrl = this.#resolvedUrl;
     }
     try {
-      await this.#player.play(resolved.streamUrl);
+      await this.#player.play(streamUrl);
     } catch (error) {
       if (generation !== this.#generation) {
         return;
@@ -344,6 +402,17 @@ export class ShoutKitController {
     // The stream is playing either way. A failed save used to reject play(),
     // and the popup said Radio Browser was unreachable over live audio.
     await this.#persist().catch(() => undefined);
+  }
+
+  /**
+   * A stream that had played stopped. Once an entry has played, reconnects
+   * go to that entry only; Play rereads the station's playlist.
+   */
+  #dropped(reason: string, url: string): void {
+    if (url && isPlayableStreamUrl(url)) {
+      this.#resolvedUrl = url;
+    }
+    void this.#recover(this.#generation, reason);
   }
 
   async #recover(generation: number, reason: string): Promise<void> {
