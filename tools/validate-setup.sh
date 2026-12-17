@@ -37,7 +37,7 @@ if [ -d "node_modules" ]; then
   echo "  ✅ Dependencies installed"
 else
   echo "  ⚠️  Dependencies not installed - running npm install..."
-  npm install
+  npm ci
 fi
 
 # Run type check
