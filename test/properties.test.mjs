@@ -551,6 +551,81 @@ describe('properties', function () {
       );
     });
 
+    it('a directory page lists each station ID once, the first kept', () => {
+      assert(
+        fc.property(
+          fc
+            .array(directoryStation, { maxLength: 6 })
+            .chain(page =>
+              fc
+                .subarray(page)
+                .map(repeats => [...page, ...repeats.map(r => ({ ...r, name: 'Again' }))])
+            ),
+          page => {
+            const stations = parseStationList(JSON.stringify(page));
+            const ids = stations.map(station => station.id);
+            expect(new Set(ids).size).to.equal(ids.length);
+            const firsts = new Map();
+            for (const raw of page) {
+              const station = mapStation(raw);
+              if (station && !firsts.has(station.id)) {
+                firsts.set(station.id, station);
+              }
+            }
+            expect(stations).to.deep.equal([...firsts.values()]);
+          }
+        )
+      );
+    });
+
+    it('stored favorites never yield a non-web stream or non-https artwork', () => {
+      // Storage can be edited (devtools, another extension version, a synced
+      // profile). The popup puts favicon into an <img src> and the stream into
+      // an <audio src>, so a javascript:, data: or file: URL must never come
+      // back out of a load (shoutkit#329).
+      const hostile = fc.constantFrom(
+        'javascript:alert(1)',
+        'JaVaScRiPt:alert(1)',
+        ' javascript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        'data:audio/mpeg;base64,AAAA',
+        'file:///etc/passwd',
+        'blob:https://example.com/x',
+        'chrome-extension://abc/popup.html',
+        'http:///no-host',
+        'https:///no-host.png',
+        '//example.com/protocol-relative',
+        'http://example.com/a.png'
+      );
+      const stored = fc.record(
+        {
+          id: fc.oneof(fc.uuid(), fc.string({ maxLength: 90 })),
+          name: textish,
+          streamUrl: fc.oneof(urlish, hostile),
+          favicon: fc.oneof(urlish, hostile),
+          countryCode: textish,
+          tags: textish,
+          codec: textish,
+          bitrate: fc.oneof(fc.double(), fc.integer(), fc.string()),
+        },
+        { requiredKeys: [] }
+      );
+      assert(
+        fc.property(fc.array(stored, { maxLength: 8 }), entries => {
+          for (const station of sanitizeStationList(entries)) {
+            const stream = new URL(station.streamUrl);
+            expect(['http:', 'https:']).to.include(stream.protocol);
+            expect(stream.hostname).to.not.equal('');
+            if (station.favicon) {
+              const icon = new URL(station.favicon);
+              expect(icon.protocol).to.equal('https:');
+              expect(icon.hostname).to.not.equal('');
+            }
+          }
+        })
+      );
+    });
+
     it('server discovery only ever yields radio-browser.info mirrors', () => {
       const name = fc.oneof(
         fc.domain(),

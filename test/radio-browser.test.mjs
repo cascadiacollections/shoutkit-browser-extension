@@ -135,6 +135,27 @@ describe('Radio Browser robustness', function () {
       );
     });
 
+    it('lists a station the directory repeats once, keeping the first', function () {
+      // A mirror can list one station twice; the popup showed two rows
+      // (shoutkit#329, shoutkit-android RadioBrowserDirectory).
+      const id = '595687e1-9fa0-49d7-8cb7-d6ed63f6d8b3';
+      const stations = parseStationList(
+        JSON.stringify([
+          { stationuuid: id, name: 'First', url_resolved: 'https://a.example/1' },
+          {
+            stationuuid: '11111111-1111-4111-8111-111111111111',
+            name: 'Other',
+            url_resolved: 'https://b.example/s',
+          },
+          { stationuuid: ` ${id} `, name: 'Again', url_resolved: 'https://a.example/2' },
+        ])
+      );
+      expect(stations.map(station => station.name)).to.deep.equal([
+        'First',
+        'Other',
+      ]);
+    });
+
     it('drops stations with a blank, null or non-text name, or no station ID', function () {
       const names = parseStationList(mixedPage).map(station => station.name);
       expect(names).to.not.include('   ');

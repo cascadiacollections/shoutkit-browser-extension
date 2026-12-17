@@ -49,6 +49,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A station a Radio Browser mirror listed twice showed as two rows. Each station is listed once, the
+  first kept (matching ShoutKit for iOS and Android).
 - Playlists: a hostile `.asx` body could stall the audio player. The ASX tag regex rescanned up to
   2000 characters from every `<ref `, about 50 ms per 64 KiB body on a desktop CPU and more on slow
   ones. ASX and XSPF tags are now found with linear scans that read the same entries.

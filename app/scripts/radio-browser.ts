@@ -229,9 +229,13 @@ export function parseStationList(body: string): Station[] {
     throw new DirectoryError('Directory returned an unexpected list', false);
   }
   const stations: Station[] = [];
+  // A mirror can list one station twice; keep the first, so the popup shows
+  // one row per station (shoutkit#329).
+  const seen = new Set<string>();
   for (const entry of parsed) {
     const station = mapStation(entry);
-    if (station) {
+    if (station && !seen.has(station.id)) {
+      seen.add(station.id);
       stations.push(station);
     }
   }
