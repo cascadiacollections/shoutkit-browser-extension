@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "chai": "6.3.0",
-    "chrome-types": "^0.1.468",
+    "chrome-types": "^0.1.469",
     "fast-check": "4.11.0",
     "minimist": "1.2.8",
     "mocha": "12.0.3",
@@ -38,7 +38,7 @@
     "ts-loader": "10.0.0-rc.2",
     "typescript": "7.1.2",
     "webpack": "5.113.0",
-    "webpack-cli": "7.3.1"
+    "webpack-cli": "7.3.3"
   },
   "overrides": {
     "lodash": "^4.18.1",
