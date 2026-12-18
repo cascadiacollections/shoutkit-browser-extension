@@ -20,9 +20,9 @@ updates:
     target-branch: "main"
     versioning-strategy: "increase"
     ignore:
-      # Pinned to the TypeScript 7.1 release candidate (7.1.1-rc). ts-loader
-      # 10.0.0-rc.1 is the loader that speaks the 7.1 native API. Bump both
-      # to their stable releases when TypeScript 7.1.x ships. Later majors
+      # Pinned to TypeScript 7.1.2. ts-loader 10.0.0 stable is not published
+      # yet; 10.0.0-rc.2 is the loader that speaks the 7.1 native API. Move
+      # ts-loader to 10.0.0 when that release ships. Later TypeScript majors
       # stay ignored until that loader supports them. oxlint-tsgolint embeds
       # its own TypeScript and is not this package.
       - dependency-name: "typescript"

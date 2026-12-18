@@ -26,9 +26,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **TypeScript 7.1.2** and **ts-loader 10.0.0-rc.2**. The compiler moves off the 7.1.1 release
+  candidate onto the 7.1 stable release. ts-loader 10.0.0 stable is not published yet; rc.2 is the
+  loader that typechecks through the 7.1 native API (`typescript/sync`). `oxlint-tsgolint` is
+  **7.1.2000**, which embeds TypeScript 7.1. Oxlint 1.98.0 accepts `>=7.0.2008`.
 - **Oxlint 1.98.0** and **Oxfmt 0.83.0**. Oxfmt replaces Prettier for `format`, `format:check`, and
   `pre-commit`, covering the same `.js`, `.ts`, `.json`, and `.md` files. Prettier options now live
-  in `.oxfmtrc.json`. `oxlint-tsgolint` stays at 7.0.2009; Oxlint 1.98.0 accepts `>=7.0.2008`.
+  in `.oxfmtrc.json`.
 - The extension is now ShoutKit, a Radio Browser client, instead of a one-station player for
   SModcast Internet Radio. Manifest and package version are **2.0.0**. No git tag or Web Store
   publish is part of this change.
