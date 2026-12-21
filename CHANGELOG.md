@@ -26,6 +26,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Oxlint 1.99.0** and **Oxfmt 0.84.0**. `oxlint-tsgolint` stays at **7.1.2000**; Oxlint 1.99.0
+  still accepts `>=7.0.2008`.
 - **TypeScript 7.1.2** and **ts-loader 10.0.0-rc.2**. The compiler moves off the 7.1.1 release
   candidate onto the 7.1 stable release. ts-loader 10.0.0 stable is not published yet; rc.2 is the
   loader that typechecks through the 7.1 native API (`typescript/sync`). `oxlint-tsgolint` is
