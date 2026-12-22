@@ -48,12 +48,16 @@ export class DomAudioPlayer implements Player {
   #sniffAbort: AbortController | null = null;
   /** Aborts a playlist fetch when playback stops or changes. */
   #resolveAbort: AbortController | null = null;
+  /** Cancels an in-flight audio.play() wait on stop or stream switch. */
+  #cancelStart: (() => void) | null = null;
   #sniffFailures = 0;
   #tail: Promise<unknown> = Promise.resolve();
   /** True once play() resolved, until a stop, error, or end. */
   #live = false;
   /** Bumped by every stop, so a play queued before it never starts. */
   #stops = 0;
+  /** Bumped by every play, so a queued play superseded by a newer one is skipped. */
+  #playGeneration = 0;
   readonly #entryStallMs: number;
   readonly #connectDeadlineMs: number;
   readonly #now: () => number;
@@ -70,8 +74,10 @@ export class DomAudioPlayer implements Player {
 
   play(url: string): Promise<void> {
     const stops = this.#stops;
+    const generation = ++this.#playGeneration;
+    this.#halt();
     return this.#enqueue(() => {
-      if (stops !== this.#stops) {
+      if (stops !== this.#stops || generation !== this.#playGeneration) {
         return Promise.resolve();
       }
       return this.#play(url);
@@ -184,18 +190,36 @@ export class DomAudioPlayer implements Player {
   /** `audio.play()`, failing once `ms` pass without the stream starting. */
   #start(audio: HTMLAudioElement, ms: number): Promise<void> {
     const playing = audio.play();
+    playing.catch(() => undefined);
     return new Promise<void>((resolve, reject) => {
+      const finish = (done: () => void): void => {
+        clearTimeout(timer);
+        if (this.#cancelStart === cancel) {
+          this.#cancelStart = null;
+        }
+        done();
+      };
+      const cancel = (): void => {
+        finish(() => {
+          reject(new Error('Playback interrupted'));
+        });
+      };
       const timer = setTimeout(() => {
-        reject(new Error(STREAM_STALLED));
+        finish(() => {
+          reject(new Error(STREAM_STALLED));
+        });
       }, ms);
+      this.#cancelStart = cancel;
       playing.then(
         () => {
-          clearTimeout(timer);
-          resolve();
+          finish(resolve);
         },
         (error: unknown) => {
-          clearTimeout(timer);
-          reject(error instanceof Error ? error : new Error('Playback failed'));
+          finish(() => {
+            reject(
+              error instanceof Error ? error : new Error('Playback failed')
+            );
+          });
         }
       );
     });
@@ -227,6 +251,8 @@ export class DomAudioPlayer implements Player {
     this.#cancelSniff();
     this.#resolveAbort?.abort();
     this.#resolveAbort = null;
+    this.#cancelStart?.();
+    this.#cancelStart = null;
     const audio = this.#audio;
     if (!audio) {
       return;
