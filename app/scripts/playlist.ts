@@ -1,4 +1,5 @@
 import { hasPlainWrittenHost } from './hosts';
+import { parseCount } from './numbers';
 import { isPlayableStreamUrl } from './stations';
 
 /**
@@ -137,7 +138,10 @@ function extensionOf(url: string): string {
 
 /** The playlist format a URL's file extension names, if any. */
 export function playlistFormatFromUrl(url: string): PlaylistFormat | null {
-  return PLAYLIST_EXTENSIONS[extensionOf(url)] ?? null;
+  const ext = extensionOf(url);
+  return Object.hasOwn(PLAYLIST_EXTENSIONS, ext)
+    ? (PLAYLIST_EXTENSIONS[ext] ?? null)
+    : null;
 }
 
 /** The playlist format a Content-Type names, if any. */
@@ -148,7 +152,9 @@ export function playlistFormatFromType(
     return null;
   }
   const type = (contentType.split(';')[0] ?? '').trim().toLowerCase();
-  return PLAYLIST_TYPES[type] ?? null;
+  return Object.hasOwn(PLAYLIST_TYPES, type)
+    ? (PLAYLIST_TYPES[type] ?? null)
+    : null;
 }
 
 /**
@@ -628,8 +634,8 @@ async function readCapped(
   maxBytes: number,
   signal: AbortSignal
 ): Promise<string | null> {
-  const declared = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) {
+  const declared = parseCount(response.headers.get('content-length'));
+  if (declared !== null && declared > maxBytes) {
     await cancelBody(response);
     throw new PlaylistError(PLAYLIST_TOO_LARGE);
   }
