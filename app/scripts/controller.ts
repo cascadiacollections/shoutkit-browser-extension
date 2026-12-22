@@ -313,9 +313,12 @@ export class ShoutKitController {
 
   async stop(): Promise<void> {
     await this.#ready;
-    this.#generation += 1;
+    const generation = ++this.#generation;
     this.#resolvedUrl = '';
     await this.#player.stop();
+    if (generation !== this.#generation) {
+      return;
+    }
     this.#set({
       phase: 'idle',
       trackTitle: '',
@@ -436,6 +439,9 @@ export class ShoutKitController {
     const playlist = playlistFailure(reason);
     if (playlist?.final || !canRetryStream(this.#snapshot.retryCount)) {
       await this.#player.stop().catch(() => undefined);
+      if (generation !== this.#generation) {
+        return;
+      }
       this.#set({
         phase: 'error',
         statusText: playlist ? reason : 'This station is unavailable.',
