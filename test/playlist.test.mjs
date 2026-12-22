@@ -127,6 +127,12 @@ describe('playlists', function () {
       expect(playlistFormatFromUrl('http://a.example/x?f=a.pls')).to.equal(
         null
       );
+      expect(
+        playlistFormatFromUrl('http://a.example/live.constructor')
+      ).to.equal(null);
+      expect(playlistFormatFromUrl('http://a.example/live.__proto__')).to.equal(
+        null
+      );
     });
 
     it('names playlists by Content-Type', function () {
@@ -137,7 +143,21 @@ describe('playlists', function () {
       expect(playlistFormatFromType('application/xspf+xml')).to.equal('xspf');
       expect(playlistFormatFromType('video/x-ms-asf')).to.equal('asx');
       expect(playlistFormatFromType('audio/mpeg')).to.equal(null);
+      expect(playlistFormatFromType('constructor')).to.equal(null);
+      expect(playlistFormatFromType('__proto__')).to.equal(null);
       expect(playlistFormatFromType(null)).to.equal(null);
+    });
+
+    it('falls back to direct playback for prototype-named URL extensions', async function () {
+      const { fetchImpl } = fakeNetwork({});
+      const result = await resolveStreams(
+        'https://a.example/live.constructor',
+        { fetchImpl }
+      );
+      expect(result).to.deep.equal({
+        streams: ['https://a.example/live.constructor'],
+        fromPlaylist: false,
+      });
     });
 
     it('sends audio files straight to the audio element', function () {
