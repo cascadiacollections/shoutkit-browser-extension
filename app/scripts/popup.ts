@@ -287,7 +287,15 @@ export function initPopup(doc: Document): void {
     }
   };
 
+  const clearSearchTimer = (): void => {
+    if (searchTimer !== null) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+  };
+
   const loadChip = async (next: Chip): Promise<void> => {
+    clearSearchTimer();
     setChip(next);
     search.value = '';
     if (next === 'saved') {
@@ -329,18 +337,14 @@ export function initPopup(doc: Document): void {
 
   searchForm.addEventListener('submit', event => {
     event.preventDefault();
-    if (searchTimer !== null) {
-      clearTimeout(searchTimer);
-      searchTimer = null;
-    }
+    clearSearchTimer();
     void runSearch();
   });
 
   search.addEventListener('input', () => {
-    if (searchTimer !== null) {
-      clearTimeout(searchTimer);
-    }
+    clearSearchTimer();
     searchTimer = setTimeout(() => {
+      searchTimer = null;
       void runSearch();
     }, 300);
   });
@@ -418,9 +422,12 @@ export function initPopup(doc: Document): void {
     })
     .catch(() => undefined);
 
-  void post({ target: 'controller', type: 'snapshot' }).then(() =>
-    loadChip('popular')
-  );
+  void post({ target: 'controller', type: 'snapshot' }).then(() => {
+    if (listRequest === 0 && searchTimer === null && search.value === '') {
+      return loadChip('popular');
+    }
+    return undefined;
+  });
 }
 
 if (typeof document !== 'undefined') {
