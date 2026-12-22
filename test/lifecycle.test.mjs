@@ -4,6 +4,7 @@ import sinon from 'sinon';
 import { DomAudioPlayer } from '../app/scripts/audio-engine.ts';
 import { ShoutKitController } from '../app/scripts/controller.ts';
 import { OffscreenPlayer } from '../app/scripts/offscreen-player.ts';
+import { PLAYLIST_NO_STREAM } from '../app/scripts/playlist.ts';
 
 const station = {
   id: '595687e1-9fa0-49d7-8cb7-d6ed63f6d8b3',
@@ -764,6 +765,89 @@ describe('playback lifecycle', function () {
       const audio = FakeAudio.instances[0];
       expect(audio.paused).to.equal(true);
       expect(await player.current()).to.equal('');
+    });
+  });
+
+  describe('stale stop and recovery against newer playback', function () {
+    it('does not overwrite a newer play with idle when an earlier stop finishes late', async function () {
+      const stopEntered = gate();
+      const stopRelease = gate();
+      const player = recordingPlayer();
+      const controller = new ShoutKitController({
+        directory,
+        player,
+        store: slowStore(
+          { favorites: [], lastStation: null },
+          Promise.resolve()
+        ),
+        sleep: async () => {},
+      });
+      await controller.start();
+      await controller.play(station);
+
+      player.stop = async () => {
+        player.stopped += 1;
+        stopEntered.open();
+        await stopRelease.opened;
+      };
+
+      const stopping = controller.stop();
+      await stopEntered.opened;
+
+      const playing = controller.play(other);
+      await playing;
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+
+      stopRelease.open();
+      await stopping;
+
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+      expect(controller.snapshot().statusText).to.equal('Live');
+    });
+
+    it('does not overwrite a newer play with error when terminal recovery stop finishes late', async function () {
+      const stopEntered = gate();
+      const stopRelease = gate();
+      const player = recordingPlayer();
+      player.play = async url => {
+        player.urls.push(url);
+        if (url === station.streamUrl) {
+          throw new Error(PLAYLIST_NO_STREAM);
+        }
+      };
+      const controller = new ShoutKitController({
+        directory,
+        player,
+        store: slowStore(
+          { favorites: [], lastStation: null },
+          Promise.resolve()
+        ),
+        sleep: async () => {},
+      });
+      await controller.start();
+
+      player.stop = async () => {
+        player.stopped += 1;
+        stopEntered.open();
+        await stopRelease.opened;
+      };
+
+      const failing = controller.play(station);
+      await stopEntered.opened;
+
+      const playing = controller.play(other);
+      await playing;
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+
+      stopRelease.open();
+      await failing;
+
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+      expect(controller.snapshot().statusText).to.equal('Live');
     });
   });
 });
