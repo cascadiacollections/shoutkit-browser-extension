@@ -278,4 +278,29 @@ describe('OffscreenPlayer', function () {
 
     expect(await playing).to.equal('NotSupportedError');
   });
+
+  it('preempts a pending play when a newer play starts', async function () {
+    const URL_B = 'https://example.com/b.mp3';
+    const env = scriptedChrome({ documentOpen: true });
+    globalThis.chrome = env.chrome;
+    const player = new OffscreenPlayer();
+
+    try {
+      const first = player.play(URL_A).then(
+        () => 'played',
+        caught => caught.message
+      );
+      await until(() => env.plays().length === 1);
+
+      const second = player.play(URL_B);
+      await until(() => env.plays().length === 2, 50);
+      expect(await first).to.equal('superseded');
+      expect(env.plays()[1].url).to.equal(URL_B);
+
+      env.answer(env.plays()[1].request);
+      await second;
+    } finally {
+      await player.stop();
+    }
+  });
 });

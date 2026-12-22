@@ -850,4 +850,61 @@ describe('playback lifecycle', function () {
       expect(controller.snapshot().statusText).to.equal('Live');
     });
   });
+
+  describe('switching streams while a play is still connecting', function () {
+    it('preempts a stalled audio.play() instead of waiting for its timeout', async function () {
+      globalThis.Audio = FakeAudio;
+      const player = new DomAudioPlayer({
+        entryStallMs: 5_000,
+        connectDeadlineMs: 10_000,
+      });
+      try {
+        const first = player.play(station.streamUrl).catch(() => 'aborted');
+        await delay(0);
+        expect(FakeAudio.instances[0].src).to.equal(station.streamUrl);
+
+        // Switch to a second station that starts immediately while the first is stalled.
+        FakeAudio.autoplay = true;
+        const second = player.play(other.streamUrl);
+        expect(await settlesWithin(second, 200)).to.equal('done');
+        expect(await settlesWithin(first, 200)).to.equal('done');
+        expect(await player.current()).to.equal(other.streamUrl);
+      } finally {
+        await player.stop();
+      }
+    });
+
+    it('preempts a hanging playlist fetch instead of waiting for its timeout', async function () {
+      globalThis.Audio = FakeAudio;
+      const savedFetch = globalThis.fetch;
+      let aborted = false;
+      globalThis.fetch = (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('Aborted'));
+          });
+        });
+      const player = new DomAudioPlayer({
+        entryStallMs: 5_000,
+        connectDeadlineMs: 10_000,
+      });
+      try {
+        const first = player
+          .play('https://example.com/slow.pls')
+          .catch(() => 'aborted');
+        await delay(0);
+
+        FakeAudio.autoplay = true;
+        const second = player.play(other.streamUrl);
+        expect(await settlesWithin(second, 200)).to.equal('done');
+        expect(await settlesWithin(first, 200)).to.equal('done');
+        expect(aborted).to.equal(true);
+        expect(await player.current()).to.equal(other.streamUrl);
+      } finally {
+        await player.stop();
+        globalThis.fetch = savedFetch;
+      }
+    });
+  });
 });
