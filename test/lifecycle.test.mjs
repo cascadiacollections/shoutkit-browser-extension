@@ -772,6 +772,107 @@ describe('playback lifecycle', function () {
       expect(requests).to.equal(1);
       await player.stop();
     });
+
+    it('reads a title immediately when refreshMetadata interrupts an in-flight sniff', async function () {
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      let requests = 0;
+      let firstAborted = false;
+      globalThis.fetch = (_url, init) => {
+        requests += 1;
+        if (requests === 1) {
+          return new Promise((_resolve, reject) => {
+            init.signal.addEventListener(
+              'abort',
+              () => {
+                firstAborted = true;
+                reject(new DOMException('Aborted', 'AbortError'));
+              },
+              { once: true }
+            );
+          });
+        }
+        return Promise.resolve(icyResponse('Ada - Fresh Song'));
+      };
+      const titles = [];
+      const player = new DomAudioPlayer();
+      player.setListener({
+        unexpectedStop() {},
+        metadata: track => {
+          titles.push(track.title);
+        },
+      });
+      await player.play(station.streamUrl);
+      await clock.tickAsync(1_500);
+      expect(requests).to.equal(1);
+
+      player.refreshMetadata();
+      await clock.tickAsync(0);
+      expect(firstAborted).to.equal(true);
+      expect(requests).to.equal(2);
+      expect(titles).to.deep.equal(['Fresh Song']);
+      await player.stop();
+    });
+
+    it('stops metadata polling when the stream drops', async function () {
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      let requests = 0;
+      let aborted = false;
+      globalThis.fetch = (_url, init) => {
+        requests += 1;
+        if (requests === 1) {
+          return new Promise((_resolve, reject) => {
+            init.signal.addEventListener(
+              'abort',
+              () => {
+                aborted = true;
+                reject(new DOMException('Aborted', 'AbortError'));
+              },
+              { once: true }
+            );
+          });
+        }
+        return Promise.resolve(icyResponse('Ada - Ghost Song'));
+      };
+      const drops = [];
+      const titles = [];
+      const player = new DomAudioPlayer();
+      player.setListener({
+        unexpectedStop: reason => {
+          drops.push(reason);
+        },
+        metadata: track => {
+          titles.push(track.title);
+        },
+      });
+      await player.play(station.streamUrl);
+      await clock.tickAsync(1_500);
+      expect(requests).to.equal(1);
+
+      // An audio error ends live playback and must cancel the in-flight sniff
+      // without re-arming polling.
+      for (const listener of FakeAudio.instances[0].events['error'] ?? []) {
+        listener();
+      }
+      await clock.tickAsync(0);
+      expect(drops).to.deep.equal(['error']);
+      expect(aborted).to.equal(true);
+
+      await clock.tickAsync(45_000 * 2);
+      expect(requests).to.equal(1);
+      expect(titles).to.deep.equal([]);
+
+      // An ended event before the first sniff fires must cancel the armed timer.
+      await player.play(other.streamUrl);
+      for (const listener of FakeAudio.instances[0].events['ended'] ?? []) {
+        listener();
+      }
+      expect(drops).to.deep.equal(['error', 'ended']);
+      await clock.tickAsync(1_500 + 45_000);
+      expect(requests).to.equal(1);
+      await player.stop();
+    });
   });
 
   describe('stop while a stream is still connecting', function () {
