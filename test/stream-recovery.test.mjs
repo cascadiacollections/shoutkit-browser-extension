@@ -257,6 +257,37 @@ describe('stream recovery', function () {
         "None of the streams in this station's playlist would play."
       );
     });
+
+    it('ignores audio error events emitted by a failed playlist entry before playback starts', async function () {
+      class ErroringFirstAudio extends StallingAudio {
+        play() {
+          if (this.src === FIRST) {
+            this.fire('error');
+            return Promise.reject(new Error('load failed'));
+          }
+          return Promise.resolve();
+        }
+      }
+      globalThis.Audio = ErroringFirstAudio;
+      globalThis.fetch = playlistFetch([FIRST, SECOND]);
+      const engine = new DomAudioPlayer({
+        entryStallMs: 30,
+        connectDeadlineMs: 2000,
+      });
+      const drops = [];
+      engine.setListener({
+        unexpectedStop: (reason, url) => drops.push({ reason, url }),
+        metadata() {},
+      });
+      try {
+        await engine.play(PLAYLIST);
+        await delay(0);
+        expect(drops).to.deep.equal([]);
+        expect(await engine.current()).to.equal(SECOND);
+      } finally {
+        await engine.stop();
+      }
+    });
   });
 
   describe('audio engine after an entry has played', function () {
