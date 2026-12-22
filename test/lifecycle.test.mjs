@@ -420,6 +420,56 @@ describe('playback lifecycle', function () {
       ]);
       expect(store.saves).to.have.length(0);
     });
+
+    it('preserves stored lastStation when toggling a favorite after a failed initial load', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: station },
+        1
+      );
+      const controller = controllerWith(store);
+      await controller.start().catch(() => undefined);
+
+      await controller.toggleFavorite(other);
+
+      expect(controller.snapshot().station?.id).to.equal(station.id);
+      expect(controller.snapshot().statusText).to.equal('Stopped');
+      expect(store.saved.lastStation?.id).to.equal(station.id);
+    });
+
+    it('restores lastStation when storage recovers and lets toggle play it', async function () {
+      const store = failingStore(
+        { favorites: [], lastStation: station },
+        1
+      );
+      const player = recordingPlayer();
+      const controller = controllerWith(store, player);
+      await controller.start().catch(() => undefined);
+
+      await controller.toggle();
+
+      expect(player.urls).to.deep.equal([station.streamUrl]);
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station?.id).to.equal(station.id);
+    });
+
+    it('keeps the newly played station when storage recovers during playback', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: station },
+        1
+      );
+      const player = recordingPlayer();
+      const controller = controllerWith(store, player);
+      await controller.start().catch(() => undefined);
+
+      await controller.play(other);
+
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station?.id).to.equal(other.id);
+      expect(store.saved.lastStation?.id).to.equal(other.id);
+      expect(store.saved.favorites.map(item => item.id)).to.deep.equal([
+        station.id,
+      ]);
+    });
   });
 
   describe('worker restart while audio keeps playing', function () {

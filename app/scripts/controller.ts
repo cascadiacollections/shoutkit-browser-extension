@@ -270,7 +270,15 @@ export class ShoutKitController {
     if (!this.#favoritesLoaded) {
       this.#favorites = sanitizeStationList(library.favorites);
       this.#favoritesLoaded = true;
-      this.#onChange?.(this.snapshot());
+      const last = stationFromUnknown(library.lastStation);
+      if (last && !this.#snapshot.station && this.#snapshot.phase === 'idle') {
+        this.#set({
+          station: last,
+          statusText: 'Stopped',
+        });
+      } else {
+        this.#onChange?.(this.snapshot());
+      }
     }
     return true;
   }
@@ -336,6 +344,13 @@ export class ShoutKitController {
     ) {
       await this.stop();
       return;
+    }
+    if (!this.#snapshot.station) {
+      await this.loadFavorites();
+      const { phase } = this.snapshot();
+      if (phase === 'playing' || phase === 'connecting') {
+        return;
+      }
     }
     const station = this.#snapshot.station;
     if (!station) {
