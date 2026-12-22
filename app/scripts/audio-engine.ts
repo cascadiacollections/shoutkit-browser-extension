@@ -46,6 +46,8 @@ export class DomAudioPlayer implements Player {
   #url = '';
   #timer: ReturnType<typeof setTimeout> | null = null;
   #sniffAbort: AbortController | null = null;
+  /** Bumped on every sniff cancel so an aborted sniff cannot re-arm over a newer one. */
+  #sniffGeneration = 0;
   /** Aborts a playlist fetch when playback stops or changes. */
   #resolveAbort: AbortController | null = null;
   /** Cancels an in-flight audio.play() wait on stop or stream switch. */
@@ -287,6 +289,7 @@ export class DomAudioPlayer implements Player {
           return;
         }
         this.#live = false;
+        this.#cancelSniff();
         this.#listener?.unexpectedStop('error', url);
       });
     });
@@ -295,6 +298,7 @@ export class DomAudioPlayer implements Player {
         return;
       }
       this.#live = false;
+      this.#cancelSniff();
       this.#listener?.unexpectedStop('ended', this.#url);
     });
     this.#audio = audio;
@@ -303,10 +307,13 @@ export class DomAudioPlayer implements Player {
 
   #armSniff(url: string, token: number, delay: number): void {
     this.#cancelSniff();
+    const sniff = this.#sniffGeneration;
     this.#timer = setTimeout(() => {
-      void this.#sniffOnce(url, token).finally(() => {
+      void this.#sniffOnce(url, token, sniff).finally(() => {
         if (
+          sniff !== this.#sniffGeneration ||
           token !== this.#token ||
+          !this.#live ||
           this.#sniffFailures >= MAX_SNIFF_FAILURES
         ) {
           return;
@@ -316,7 +323,7 @@ export class DomAudioPlayer implements Player {
     }, delay);
   }
 
-  async #sniffOnce(url: string, token: number): Promise<void> {
+  async #sniffOnce(url: string, token: number, sniff: number): Promise<void> {
     this.#sniffAbort?.abort();
     const abort = new AbortController();
     this.#sniffAbort = abort;
@@ -326,14 +333,24 @@ export class DomAudioPlayer implements Player {
         fetch.bind(globalThis),
         abort.signal
       );
-      if (token !== this.#token || !track) {
+      if (
+        sniff !== this.#sniffGeneration ||
+        token !== this.#token ||
+        !this.#live ||
+        !track
+      ) {
         return;
       }
       this.#sniffFailures = 0;
       const payload: IcyTrack = { title: track.title, artist: track.artist };
       this.#listener?.metadata(payload);
     } catch {
-      if (abort.signal.aborted || token !== this.#token) {
+      if (
+        abort.signal.aborted ||
+        sniff !== this.#sniffGeneration ||
+        token !== this.#token ||
+        !this.#live
+      ) {
         return;
       }
       this.#sniffFailures += 1;
@@ -341,6 +358,7 @@ export class DomAudioPlayer implements Player {
   }
 
   #cancelSniff(): void {
+    this.#sniffGeneration += 1;
     if (this.#timer !== null) {
       clearTimeout(this.#timer);
       this.#timer = null;
