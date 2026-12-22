@@ -165,7 +165,13 @@ function click(text) {
   }
 }
 
-const hls = text => /\.m3u8$/i.test(text.split('?')[0] ?? '');
+const hls = text => {
+  try {
+    return new URL(text).pathname.toLowerCase().endsWith('.m3u8');
+  } catch {
+    return false;
+  }
+};
 
 /** The host as the address writes it, before any decoding or IDNA. */
 function writtenHost(text) {

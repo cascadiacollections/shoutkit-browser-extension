@@ -40,12 +40,19 @@ export function isPlayableStreamUrl(value: string): boolean {
   }
 }
 
+export function isHlsStreamUrl(streamUrl: string): boolean {
+  try {
+    return new URL(streamUrl).pathname.toLowerCase().endsWith('.m3u8');
+  } catch {
+    return false;
+  }
+}
+
 function isHls(streamUrl: string, hlsFlag: unknown): boolean {
   if (hlsFlag === 1 || hlsFlag === '1' || hlsFlag === true) {
     return true;
   }
-  const path = streamUrl.toLowerCase().split('?')[0] ?? '';
-  return path.endsWith('.m3u8');
+  return isHlsStreamUrl(streamUrl);
 }
 
 /** The longest stream URL kept, as for a playlist entry. */

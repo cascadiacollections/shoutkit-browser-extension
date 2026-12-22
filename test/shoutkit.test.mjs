@@ -204,6 +204,14 @@ describe('ShoutKit extension', function () {
           hls: 1,
         })
       ).to.equal(null);
+      expect(
+        mapStation({
+          stationuuid: station.id,
+          name: 'HLS fragment',
+          url_resolved: 'https://example.com/live.m3u8#frag',
+          hls: 0,
+        })
+      ).to.equal(null);
       expect(isPlayableStreamUrl('javascript:alert(1)')).to.equal(false);
       expect(
         stationFromUnknown({
