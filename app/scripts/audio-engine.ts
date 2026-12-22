@@ -113,6 +113,7 @@ export class DomAudioPlayer implements Player {
     const token = ++this.#token;
     const deadline = this.#now() + this.#connectDeadlineMs;
     this.#intentional = false;
+    this.#live = false;
     this.#url = url;
     this.#sniffFailures = 0;
     this.#cancelSniff();
@@ -250,10 +251,13 @@ export class DomAudioPlayer implements Player {
     }
     // A drop names the entry that was playing: a reconnect goes back to it.
     audio.addEventListener('error', () => {
+      if (!this.#live || this.#intentional) {
+        return;
+      }
       const token = this.#token;
       const url = this.#url;
       queueMicrotask(() => {
-        if (token !== this.#token || this.#intentional) {
+        if (token !== this.#token || this.#intentional || !this.#live) {
           return;
         }
         this.#live = false;
@@ -261,7 +265,7 @@ export class DomAudioPlayer implements Player {
       });
     });
     audio.addEventListener('ended', () => {
-      if (this.#intentional || !this.#url) {
+      if (this.#intentional || !this.#live || !this.#url) {
         return;
       }
       this.#live = false;

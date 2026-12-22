@@ -691,6 +691,36 @@ describe('playback lifecycle', function () {
       expect(requests).to.equal(1);
       await player.stop();
     });
+
+    it('clears live state and defers titles when switching from a playing station', async function () {
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        return icyResponse('Ada - Song');
+      };
+      const player = new DomAudioPlayer();
+      await player.play(station.streamUrl);
+      expect(await player.current()).to.equal(station.streamUrl);
+
+      // Switch directly to another station whose audio.play() is still pending.
+      FakeAudio.autoplay = false;
+      const switching = player.play(other.streamUrl).catch(() => undefined);
+      await clock.tickAsync(0);
+      expect(await player.current()).to.equal('');
+
+      player.refreshMetadata();
+      await clock.tickAsync(0);
+      expect(requests).to.equal(0);
+
+      FakeAudio.instances[0].pending.resolve();
+      await switching;
+      expect(await player.current()).to.equal(other.streamUrl);
+      await clock.tickAsync(1_500);
+      expect(requests).to.equal(1);
+      await player.stop();
+    });
   });
 
   describe('stop while a stream is still connecting', function () {
