@@ -2,6 +2,7 @@ import { parseCount } from './numbers';
 import { DIRECTORY_MAX_ATTEMPTS, directoryRetryDelayMs } from './retry';
 import {
   mapStation,
+  isHlsStreamUrl,
   isRadioBrowserUuid,
   isPlayableStreamUrl,
   MAX_STREAM_URL_LENGTH,
@@ -413,10 +414,7 @@ export class RadioBrowserClient {
         base => buildClickUrl(base, station.id),
         parseClickUrl
       );
-      if (
-        isPlayableStreamUrl(url) &&
-        !url.toLowerCase().split('?')[0]?.endsWith('.m3u8')
-      ) {
+      if (isPlayableStreamUrl(url) && !isHlsStreamUrl(url)) {
         return { ...station, streamUrl: url };
       }
     } catch {
