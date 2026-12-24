@@ -46,14 +46,20 @@ export class DomAudioPlayer implements Player {
   #url = '';
   #timer: ReturnType<typeof setTimeout> | null = null;
   #sniffAbort: AbortController | null = null;
+  /** Bumped on every sniff cancel so an aborted sniff cannot re-arm over a newer one. */
+  #sniffGeneration = 0;
   /** Aborts a playlist fetch when playback stops or changes. */
   #resolveAbort: AbortController | null = null;
+  /** Cancels an in-flight audio.play() wait on stop or stream switch. */
+  #cancelStart: (() => void) | null = null;
   #sniffFailures = 0;
   #tail: Promise<unknown> = Promise.resolve();
   /** True once play() resolved, until a stop, error, or end. */
   #live = false;
   /** Bumped by every stop, so a play queued before it never starts. */
   #stops = 0;
+  /** Bumped by every play, so a queued play superseded by a newer one is skipped. */
+  #playGeneration = 0;
   readonly #entryStallMs: number;
   readonly #connectDeadlineMs: number;
   readonly #now: () => number;
@@ -70,8 +76,10 @@ export class DomAudioPlayer implements Player {
 
   play(url: string): Promise<void> {
     const stops = this.#stops;
+    const generation = ++this.#playGeneration;
+    this.#halt();
     return this.#enqueue(() => {
-      if (stops !== this.#stops) {
+      if (stops !== this.#stops || generation !== this.#playGeneration) {
         return Promise.resolve();
       }
       return this.#play(url);
@@ -113,6 +121,7 @@ export class DomAudioPlayer implements Player {
     const token = ++this.#token;
     const deadline = this.#now() + this.#connectDeadlineMs;
     this.#intentional = false;
+    this.#live = false;
     this.#url = url;
     this.#sniffFailures = 0;
     this.#cancelSniff();
@@ -183,18 +192,36 @@ export class DomAudioPlayer implements Player {
   /** `audio.play()`, failing once `ms` pass without the stream starting. */
   #start(audio: HTMLAudioElement, ms: number): Promise<void> {
     const playing = audio.play();
+    playing.catch(() => undefined);
     return new Promise<void>((resolve, reject) => {
+      const finish = (done: () => void): void => {
+        clearTimeout(timer);
+        if (this.#cancelStart === cancel) {
+          this.#cancelStart = null;
+        }
+        done();
+      };
+      const cancel = (): void => {
+        finish(() => {
+          reject(new Error('Playback interrupted'));
+        });
+      };
       const timer = setTimeout(() => {
-        reject(new Error(STREAM_STALLED));
+        finish(() => {
+          reject(new Error(STREAM_STALLED));
+        });
       }, ms);
+      this.#cancelStart = cancel;
       playing.then(
         () => {
-          clearTimeout(timer);
-          resolve();
+          finish(resolve);
         },
         (error: unknown) => {
-          clearTimeout(timer);
-          reject(error instanceof Error ? error : new Error('Playback failed'));
+          finish(() => {
+            reject(
+              error instanceof Error ? error : new Error('Playback failed')
+            );
+          });
         }
       );
     });
@@ -226,6 +253,8 @@ export class DomAudioPlayer implements Player {
     this.#cancelSniff();
     this.#resolveAbort?.abort();
     this.#resolveAbort = null;
+    this.#cancelStart?.();
+    this.#cancelStart = null;
     const audio = this.#audio;
     if (!audio) {
       return;
@@ -250,21 +279,26 @@ export class DomAudioPlayer implements Player {
     }
     // A drop names the entry that was playing: a reconnect goes back to it.
     audio.addEventListener('error', () => {
+      if (!this.#live || this.#intentional) {
+        return;
+      }
       const token = this.#token;
       const url = this.#url;
       queueMicrotask(() => {
-        if (token !== this.#token || this.#intentional) {
+        if (token !== this.#token || this.#intentional || !this.#live) {
           return;
         }
         this.#live = false;
+        this.#cancelSniff();
         this.#listener?.unexpectedStop('error', url);
       });
     });
     audio.addEventListener('ended', () => {
-      if (this.#intentional || !this.#url) {
+      if (this.#intentional || !this.#live || !this.#url) {
         return;
       }
       this.#live = false;
+      this.#cancelSniff();
       this.#listener?.unexpectedStop('ended', this.#url);
     });
     this.#audio = audio;
@@ -273,10 +307,13 @@ export class DomAudioPlayer implements Player {
 
   #armSniff(url: string, token: number, delay: number): void {
     this.#cancelSniff();
+    const sniff = this.#sniffGeneration;
     this.#timer = setTimeout(() => {
-      void this.#sniffOnce(url, token).finally(() => {
+      void this.#sniffOnce(url, token, sniff).finally(() => {
         if (
+          sniff !== this.#sniffGeneration ||
           token !== this.#token ||
+          !this.#live ||
           this.#sniffFailures >= MAX_SNIFF_FAILURES
         ) {
           return;
@@ -286,7 +323,7 @@ export class DomAudioPlayer implements Player {
     }, delay);
   }
 
-  async #sniffOnce(url: string, token: number): Promise<void> {
+  async #sniffOnce(url: string, token: number, sniff: number): Promise<void> {
     this.#sniffAbort?.abort();
     const abort = new AbortController();
     this.#sniffAbort = abort;
@@ -296,14 +333,24 @@ export class DomAudioPlayer implements Player {
         fetch.bind(globalThis),
         abort.signal
       );
-      if (token !== this.#token || !track) {
+      if (
+        sniff !== this.#sniffGeneration ||
+        token !== this.#token ||
+        !this.#live ||
+        !track
+      ) {
         return;
       }
       this.#sniffFailures = 0;
       const payload: IcyTrack = { title: track.title, artist: track.artist };
       this.#listener?.metadata(payload);
     } catch {
-      if (abort.signal.aborted || token !== this.#token) {
+      if (
+        abort.signal.aborted ||
+        sniff !== this.#sniffGeneration ||
+        token !== this.#token ||
+        !this.#live
+      ) {
         return;
       }
       this.#sniffFailures += 1;
@@ -311,6 +358,7 @@ export class DomAudioPlayer implements Player {
   }
 
   #cancelSniff(): void {
+    this.#sniffGeneration += 1;
     if (this.#timer !== null) {
       clearTimeout(this.#timer);
       this.#timer = null;

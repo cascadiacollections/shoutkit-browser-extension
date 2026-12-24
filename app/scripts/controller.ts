@@ -270,7 +270,15 @@ export class ShoutKitController {
     if (!this.#favoritesLoaded) {
       this.#favorites = sanitizeStationList(library.favorites);
       this.#favoritesLoaded = true;
-      this.#onChange?.(this.snapshot());
+      const last = stationFromUnknown(library.lastStation);
+      if (last && !this.#snapshot.station && this.#snapshot.phase === 'idle') {
+        this.#set({
+          station: last,
+          statusText: 'Stopped',
+        });
+      } else {
+        this.#onChange?.(this.snapshot());
+      }
     }
     return true;
   }
@@ -313,9 +321,12 @@ export class ShoutKitController {
 
   async stop(): Promise<void> {
     await this.#ready;
-    this.#generation += 1;
+    const generation = ++this.#generation;
     this.#resolvedUrl = '';
     await this.#player.stop();
+    if (generation !== this.#generation) {
+      return;
+    }
     this.#set({
       phase: 'idle',
       trackTitle: '',
@@ -333,6 +344,13 @@ export class ShoutKitController {
     ) {
       await this.stop();
       return;
+    }
+    if (!this.#snapshot.station) {
+      await this.loadFavorites();
+      const { phase } = this.snapshot();
+      if (phase === 'playing' || phase === 'connecting') {
+        return;
+      }
     }
     const station = this.#snapshot.station;
     if (!station) {
@@ -436,6 +454,9 @@ export class ShoutKitController {
     const playlist = playlistFailure(reason);
     if (playlist?.final || !canRetryStream(this.#snapshot.retryCount)) {
       await this.#player.stop().catch(() => undefined);
+      if (generation !== this.#generation) {
+        return;
+      }
       this.#set({
         phase: 'error',
         statusText: playlist ? reason : 'This station is unavailable.',

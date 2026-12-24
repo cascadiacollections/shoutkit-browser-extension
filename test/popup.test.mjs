@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
+import sinon from 'sinon';
 
 /**
  * A small stand-in for the popup DOM: only what popup.ts touches. Element
@@ -497,6 +498,208 @@ describe('popup', function () {
       await settle();
       expect(state.requests.length).to.equal(before);
     });
+
+    it('clears stale stations and keeps the error banner across state pushes when a chip switch fails', async function () {
+      const pop = stationNamed('Pop FM', 'pop-fm');
+      let push = () => {};
+      globalThis.chrome = fakeChrome(async message => {
+        if (message.type === 'top') {
+          return response([pop]);
+        }
+        if (message.type === 'tag' && message.tag === 'jazz') {
+          return {
+            ...response([], false),
+            ok: false,
+            error:
+              "Couldn't reach Radio Browser. Check your connection and try again.",
+          };
+        }
+        return response([], false);
+      });
+      globalThis.chrome.runtime.onMessage = {
+        addListener: listener => {
+          push = listener;
+        },
+      };
+      const doc = fakeDocument();
+      initPopup(doc);
+      await settle();
+      expect(listNames(doc).join(' ')).to.include('Pop FM');
+
+      // Switch to Jazz while directory is unreachable.
+      doc.chips[3].click();
+      await settle();
+      expect(doc.chips[3].getAttribute('aria-pressed')).to.equal('true');
+      expect(listNames(doc).join(' ')).to.not.include('Pop FM');
+      expect(listNames(doc).join(' ')).to.include('No stations loaded.');
+      expect(doc.byId['banner'].hidden).to.equal(false);
+
+      // A live ICY metadata push must not bring back Pop FM or clear the error banner.
+      push({
+        target: 'popup',
+        type: 'state',
+        snapshot: {
+          phase: 'playing',
+          station: pop,
+          trackTitle: 'Song',
+          trackArtist: 'Artist',
+          retryCount: 0,
+          statusText: 'Live',
+        },
+        favorites: [],
+      });
+      expect(listNames(doc).join(' ')).to.not.include('Pop FM');
+      expect(listNames(doc).join(' ')).to.include('No stations loaded.');
+      expect(doc.byId['banner'].hidden).to.equal(false);
+      expect(doc.byId['banner'].textContent).to.include(
+        "Couldn't reach Radio Browser"
+      );
+    });
+
+    it('keeps the loading indicator instead of stale stations when a state push lands mid-load', async function () {
+      const pop = stationNamed('Pop FM', 'pop-fm');
+      const jazzReply = deferred();
+      let push = () => {};
+      globalThis.chrome = fakeChrome(async message => {
+        if (message.type === 'top') {
+          return response([pop]);
+        }
+        if (message.type === 'tag' && message.tag === 'jazz') {
+          return jazzReply.promise;
+        }
+        return response([], false);
+      });
+      globalThis.chrome.runtime.onMessage = {
+        addListener: listener => {
+          push = listener;
+        },
+      };
+      const doc = fakeDocument();
+      initPopup(doc);
+      await settle();
+      expect(listNames(doc).join(' ')).to.include('Pop FM');
+
+      doc.chips[3].click();
+      expect(listNames(doc).join(' ')).to.include('Loading stations');
+
+      push({
+        target: 'popup',
+        type: 'state',
+        snapshot: {
+          phase: 'playing',
+          station: pop,
+          trackTitle: 'Song',
+          trackArtist: 'Artist',
+          retryCount: 0,
+          statusText: 'Live',
+        },
+        favorites: [],
+      });
+      expect(listNames(doc).join(' ')).to.include('Loading stations');
+      expect(listNames(doc).join(' ')).to.not.include('Pop FM');
+
+      jazzReply.resolve(response([stationNamed('Jazz FM', 'jazz-fm')]));
+      await settle();
+      expect(listNames(doc).join(' ')).to.include('Jazz FM');
+    });
+  });
+
+  it('cancels a pending debounced search when a genre chip is picked', async function () {
+    const clock = sinon.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    });
+    try {
+      const rockRequests = [];
+      globalThis.chrome = fakeChrome(async message => {
+        if (message.type === 'tag' && message.tag === 'rock') {
+          const pending = deferred();
+          rockRequests.push(pending);
+          return pending.promise;
+        }
+        return response([]);
+      });
+      const doc = fakeDocument();
+      initPopup(doc);
+      await clock.tickAsync(0);
+
+      // Typing arms the 300 ms search debounce; clicking Rock before it fires
+      // must cancel that timer so it does not later re-request Rock and drop
+      // the in-flight response.
+      doc.byId['search'].value = 'jazz';
+      doc.byId['search'].dispatch('input');
+      doc.chips[2].click();
+      await clock.tickAsync(350);
+
+      expect(rockRequests).to.have.length(1);
+      rockRequests[0].resolve(response([stationNamed('Rock FM', 'rock-fm')]));
+      await clock.tickAsync(0);
+
+      expect(listNames(doc).join(' ')).to.include('Rock FM');
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it('keeps a genre or search started before the initial snapshot answers', async function () {
+    const clock = sinon.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    });
+    try {
+      const snapshotReply = deferred();
+      const sent = [];
+      globalThis.chrome = fakeChrome(async message => {
+        sent.push(message.type);
+        if (message.type === 'snapshot') {
+          return snapshotReply.promise;
+        }
+        if (message.type === 'tag' && message.tag === 'jazz') {
+          return response([stationNamed('Jazz FM', 'jazz-fm')]);
+        }
+        return response([stationNamed('Top FM', 'top-fm')]);
+      });
+      const doc = fakeDocument();
+      initPopup(doc);
+
+      // Pick Jazz before the cold service worker finishes answering snapshot.
+      doc.chips[3].click();
+      await clock.tickAsync(0);
+      snapshotReply.resolve(response([], false));
+      await clock.tickAsync(0);
+
+      expect(sent).to.not.include('top');
+      expect(doc.chips[3].getAttribute('aria-pressed')).to.equal('true');
+      expect(listNames(doc).join(' ')).to.include('Jazz FM');
+
+      // Also preserve an in-progress search typed before snapshot answers.
+      const snapshotReply2 = deferred();
+      const sent2 = [];
+      globalThis.chrome = fakeChrome(async message => {
+        sent2.push(message.type);
+        if (message.type === 'snapshot') {
+          return snapshotReply2.promise;
+        }
+        if (message.type === 'search') {
+          return response([stationNamed('Ambient FM', 'ambient-fm')]);
+        }
+        return response([stationNamed('Top FM', 'top-fm')]);
+      });
+      const doc2 = fakeDocument();
+      initPopup(doc2);
+
+      doc2.byId['search'].value = 'ambient';
+      doc2.byId['search'].dispatch('input');
+      snapshotReply2.resolve(response([], false));
+      await clock.tickAsync(0);
+
+      expect(sent2).to.not.include('top');
+      expect(doc2.byId['search'].value).to.equal('ambient');
+
+      await clock.tickAsync(300);
+      expect(sent2).to.include('search');
+      expect(listNames(doc2).join(' ')).to.include('Ambient FM');
+    } finally {
+      clock.restore();
+    }
   });
 
   it('announces errors to screen readers', function () {

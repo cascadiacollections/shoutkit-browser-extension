@@ -4,6 +4,7 @@ import sinon from 'sinon';
 import { DomAudioPlayer } from '../app/scripts/audio-engine.ts';
 import { ShoutKitController } from '../app/scripts/controller.ts';
 import { OffscreenPlayer } from '../app/scripts/offscreen-player.ts';
+import { PLAYLIST_NO_STREAM } from '../app/scripts/playlist.ts';
 
 const station = {
   id: '595687e1-9fa0-49d7-8cb7-d6ed63f6d8b3',
@@ -419,6 +420,56 @@ describe('playback lifecycle', function () {
       ]);
       expect(store.saves).to.have.length(0);
     });
+
+    it('preserves stored lastStation when toggling a favorite after a failed initial load', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: station },
+        1
+      );
+      const controller = controllerWith(store);
+      await controller.start().catch(() => undefined);
+
+      await controller.toggleFavorite(other);
+
+      expect(controller.snapshot().station?.id).to.equal(station.id);
+      expect(controller.snapshot().statusText).to.equal('Stopped');
+      expect(store.saved.lastStation?.id).to.equal(station.id);
+    });
+
+    it('restores lastStation when storage recovers and lets toggle play it', async function () {
+      const store = failingStore(
+        { favorites: [], lastStation: station },
+        1
+      );
+      const player = recordingPlayer();
+      const controller = controllerWith(store, player);
+      await controller.start().catch(() => undefined);
+
+      await controller.toggle();
+
+      expect(player.urls).to.deep.equal([station.streamUrl]);
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station?.id).to.equal(station.id);
+    });
+
+    it('keeps the newly played station when storage recovers during playback', async function () {
+      const store = failingStore(
+        { favorites: [station], lastStation: station },
+        1
+      );
+      const player = recordingPlayer();
+      const controller = controllerWith(store, player);
+      await controller.start().catch(() => undefined);
+
+      await controller.play(other);
+
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station?.id).to.equal(other.id);
+      expect(store.saved.lastStation?.id).to.equal(other.id);
+      expect(store.saved.favorites.map(item => item.id)).to.deep.equal([
+        station.id,
+      ]);
+    });
   });
 
   describe('worker restart while audio keeps playing', function () {
@@ -691,6 +742,137 @@ describe('playback lifecycle', function () {
       expect(requests).to.equal(1);
       await player.stop();
     });
+
+    it('clears live state and defers titles when switching from a playing station', async function () {
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        return icyResponse('Ada - Song');
+      };
+      const player = new DomAudioPlayer();
+      await player.play(station.streamUrl);
+      expect(await player.current()).to.equal(station.streamUrl);
+
+      // Switch directly to another station whose audio.play() is still pending.
+      FakeAudio.autoplay = false;
+      const switching = player.play(other.streamUrl).catch(() => undefined);
+      await clock.tickAsync(0);
+      expect(await player.current()).to.equal('');
+
+      player.refreshMetadata();
+      await clock.tickAsync(0);
+      expect(requests).to.equal(0);
+
+      FakeAudio.instances[0].pending.resolve();
+      await switching;
+      expect(await player.current()).to.equal(other.streamUrl);
+      await clock.tickAsync(1_500);
+      expect(requests).to.equal(1);
+      await player.stop();
+    });
+
+    it('reads a title immediately when refreshMetadata interrupts an in-flight sniff', async function () {
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      let requests = 0;
+      let firstAborted = false;
+      globalThis.fetch = (_url, init) => {
+        requests += 1;
+        if (requests === 1) {
+          return new Promise((_resolve, reject) => {
+            init.signal.addEventListener(
+              'abort',
+              () => {
+                firstAborted = true;
+                reject(new DOMException('Aborted', 'AbortError'));
+              },
+              { once: true }
+            );
+          });
+        }
+        return Promise.resolve(icyResponse('Ada - Fresh Song'));
+      };
+      const titles = [];
+      const player = new DomAudioPlayer();
+      player.setListener({
+        unexpectedStop() {},
+        metadata: track => {
+          titles.push(track.title);
+        },
+      });
+      await player.play(station.streamUrl);
+      await clock.tickAsync(1_500);
+      expect(requests).to.equal(1);
+
+      player.refreshMetadata();
+      await clock.tickAsync(0);
+      expect(firstAborted).to.equal(true);
+      expect(requests).to.equal(2);
+      expect(titles).to.deep.equal(['Fresh Song']);
+      await player.stop();
+    });
+
+    it('stops metadata polling when the stream drops', async function () {
+      globalThis.Audio = FakeAudio;
+      FakeAudio.autoplay = true;
+      let requests = 0;
+      let aborted = false;
+      globalThis.fetch = (_url, init) => {
+        requests += 1;
+        if (requests === 1) {
+          return new Promise((_resolve, reject) => {
+            init.signal.addEventListener(
+              'abort',
+              () => {
+                aborted = true;
+                reject(new DOMException('Aborted', 'AbortError'));
+              },
+              { once: true }
+            );
+          });
+        }
+        return Promise.resolve(icyResponse('Ada - Ghost Song'));
+      };
+      const drops = [];
+      const titles = [];
+      const player = new DomAudioPlayer();
+      player.setListener({
+        unexpectedStop: reason => {
+          drops.push(reason);
+        },
+        metadata: track => {
+          titles.push(track.title);
+        },
+      });
+      await player.play(station.streamUrl);
+      await clock.tickAsync(1_500);
+      expect(requests).to.equal(1);
+
+      // An audio error ends live playback and must cancel the in-flight sniff
+      // without re-arming polling.
+      for (const listener of FakeAudio.instances[0].events['error'] ?? []) {
+        listener();
+      }
+      await clock.tickAsync(0);
+      expect(drops).to.deep.equal(['error']);
+      expect(aborted).to.equal(true);
+
+      await clock.tickAsync(45_000 * 2);
+      expect(requests).to.equal(1);
+      expect(titles).to.deep.equal([]);
+
+      // An ended event before the first sniff fires must cancel the armed timer.
+      await player.play(other.streamUrl);
+      for (const listener of FakeAudio.instances[0].events['ended'] ?? []) {
+        listener();
+      }
+      expect(drops).to.deep.equal(['error', 'ended']);
+      await clock.tickAsync(1_500 + 45_000);
+      expect(requests).to.equal(1);
+      await player.stop();
+    });
   });
 
   describe('stop while a stream is still connecting', function () {
@@ -734,6 +916,146 @@ describe('playback lifecycle', function () {
       const audio = FakeAudio.instances[0];
       expect(audio.paused).to.equal(true);
       expect(await player.current()).to.equal('');
+    });
+  });
+
+  describe('stale stop and recovery against newer playback', function () {
+    it('does not overwrite a newer play with idle when an earlier stop finishes late', async function () {
+      const stopEntered = gate();
+      const stopRelease = gate();
+      const player = recordingPlayer();
+      const controller = new ShoutKitController({
+        directory,
+        player,
+        store: slowStore(
+          { favorites: [], lastStation: null },
+          Promise.resolve()
+        ),
+        sleep: async () => {},
+      });
+      await controller.start();
+      await controller.play(station);
+
+      player.stop = async () => {
+        player.stopped += 1;
+        stopEntered.open();
+        await stopRelease.opened;
+      };
+
+      const stopping = controller.stop();
+      await stopEntered.opened;
+
+      const playing = controller.play(other);
+      await playing;
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+
+      stopRelease.open();
+      await stopping;
+
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+      expect(controller.snapshot().statusText).to.equal('Live');
+    });
+
+    it('does not overwrite a newer play with error when terminal recovery stop finishes late', async function () {
+      const stopEntered = gate();
+      const stopRelease = gate();
+      const player = recordingPlayer();
+      player.play = async url => {
+        player.urls.push(url);
+        if (url === station.streamUrl) {
+          throw new Error(PLAYLIST_NO_STREAM);
+        }
+      };
+      const controller = new ShoutKitController({
+        directory,
+        player,
+        store: slowStore(
+          { favorites: [], lastStation: null },
+          Promise.resolve()
+        ),
+        sleep: async () => {},
+      });
+      await controller.start();
+
+      player.stop = async () => {
+        player.stopped += 1;
+        stopEntered.open();
+        await stopRelease.opened;
+      };
+
+      const failing = controller.play(station);
+      await stopEntered.opened;
+
+      const playing = controller.play(other);
+      await playing;
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+
+      stopRelease.open();
+      await failing;
+
+      expect(controller.snapshot().phase).to.equal('playing');
+      expect(controller.snapshot().station.id).to.equal(other.id);
+      expect(controller.snapshot().statusText).to.equal('Live');
+    });
+  });
+
+  describe('switching streams while a play is still connecting', function () {
+    it('preempts a stalled audio.play() instead of waiting for its timeout', async function () {
+      globalThis.Audio = FakeAudio;
+      const player = new DomAudioPlayer({
+        entryStallMs: 5_000,
+        connectDeadlineMs: 10_000,
+      });
+      try {
+        const first = player.play(station.streamUrl).catch(() => 'aborted');
+        await delay(0);
+        expect(FakeAudio.instances[0].src).to.equal(station.streamUrl);
+
+        // Switch to a second station that starts immediately while the first is stalled.
+        FakeAudio.autoplay = true;
+        const second = player.play(other.streamUrl);
+        expect(await settlesWithin(second, 200)).to.equal('done');
+        expect(await settlesWithin(first, 200)).to.equal('done');
+        expect(await player.current()).to.equal(other.streamUrl);
+      } finally {
+        await player.stop();
+      }
+    });
+
+    it('preempts a hanging playlist fetch instead of waiting for its timeout', async function () {
+      globalThis.Audio = FakeAudio;
+      const savedFetch = globalThis.fetch;
+      let aborted = false;
+      globalThis.fetch = (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('Aborted'));
+          });
+        });
+      const player = new DomAudioPlayer({
+        entryStallMs: 5_000,
+        connectDeadlineMs: 10_000,
+      });
+      try {
+        const first = player
+          .play('https://example.com/slow.pls')
+          .catch(() => 'aborted');
+        await delay(0);
+
+        FakeAudio.autoplay = true;
+        const second = player.play(other.streamUrl);
+        expect(await settlesWithin(second, 200)).to.equal('done');
+        expect(await settlesWithin(first, 200)).to.equal('done');
+        expect(aborted).to.equal(true);
+        expect(await player.current()).to.equal(other.streamUrl);
+      } finally {
+        await player.stop();
+        globalThis.fetch = savedFetch;
+      }
     });
   });
 });

@@ -24,6 +24,8 @@ export class OffscreenPlayer implements Player {
   #tail: Promise<unknown> = Promise.resolve();
   /** Bumped by every stop, so a play queued before it never starts. */
   #stops = 0;
+  /** Bumped by every play, so a newer play preempts and skips older queued ones. */
+  #playGeneration = 0;
 
   constructor() {
     chrome.runtime.onMessage.addListener(message => {
@@ -70,7 +72,9 @@ export class OffscreenPlayer implements Player {
 
   play(url: string): Promise<void> {
     const stops = this.#stops;
-    return this.#enqueue(() => this.#play(url, stops));
+    const generation = ++this.#playGeneration;
+    this.#rejectPending(this.#pending?.request ?? -1, new Error('superseded'));
+    return this.#enqueue(() => this.#play(url, stops, generation));
   }
 
   /**
@@ -113,14 +117,20 @@ export class OffscreenPlayer implements Player {
       .catch(() => undefined);
   }
 
-  async #play(url: string, stops: number): Promise<void> {
+  async #play(url: string, stops: number, generation: number): Promise<void> {
     if (stops !== this.#stops) {
       throw new Error('stopped');
+    }
+    if (generation !== this.#playGeneration) {
+      throw new Error('superseded');
     }
     const request = ++this.#request;
     await this.#ensure();
     if (stops !== this.#stops) {
       throw new Error('stopped');
+    }
+    if (generation !== this.#playGeneration) {
+      throw new Error('superseded');
     }
     const result = new Promise<void>((resolve, reject) => {
       this.#pending = { request, resolve, reject };
@@ -146,9 +156,9 @@ export class OffscreenPlayer implements Player {
         await new Promise(resolve => {
           setTimeout(resolve, 50);
         });
-        if (stops !== this.#stops) {
-          // Stopped during the wait: sending the play now would start a
-          // station the listener just stopped. `result` is already rejected.
+        if (stops !== this.#stops || generation !== this.#playGeneration) {
+          // Stopped or superseded during the wait: sending the play now would
+          // start a stale station. `result` is already rejected.
           await result;
           return;
         }

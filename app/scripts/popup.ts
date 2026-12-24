@@ -65,6 +65,9 @@ export function initPopup(doc: Document): void {
   let favorites: Station[] = [];
   let favoritesUnavailable = false;
   let stations: Station[] = [];
+  let listState: 'ready' | 'loading' | 'failed' = 'ready';
+  let loadingLabel = 'Loading stations…';
+  let listError = '';
   let chip: Chip = 'popular';
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Only the newest list request may replace the list. */
@@ -113,6 +116,14 @@ export function initPopup(doc: Document): void {
   };
 
   const renderList = (): void => {
+    if (listState === 'loading') {
+      list.replaceChildren(note(loadingLabel));
+      return;
+    }
+    if (listState === 'failed') {
+      list.replaceChildren(note('No stations loaded.'));
+      return;
+    }
     list.replaceChildren();
     if (stations.length === 0) {
       const empty = doc.createElement('p');
@@ -213,17 +224,33 @@ export function initPopup(doc: Document): void {
     banner.textContent = message;
   };
 
-  const apply = (response: ExtensionResponse): void => {
+  const apply = (response: ExtensionResponse, isListResponse = false): void => {
     snapshot = response.snapshot;
     favorites = response.favorites;
     favoritesUnavailable = response.favoritesUnavailable === true;
-    if (response.listed) {
+    if (isListResponse) {
+      if (response.ok) {
+        stations = response.listed ? response.stations : [];
+        listState = 'ready';
+        listError = '';
+      } else {
+        stations = [];
+        listState = 'failed';
+        listError = response.error;
+      }
+    } else if (response.listed) {
       stations = response.stations;
+      listState = 'ready';
+      listError = '';
     } else if (chip === 'saved' && search.value.trim() === '') {
       stations = favorites;
+      listState = 'ready';
+      listError = '';
     }
     if (!response.ok) {
       showBanner(response.error);
+    } else if (listError) {
+      showBanner(listError);
     } else {
       showBanner(favoritesUnavailable ? FAVORITES_UNAVAILABLE : '');
     }
@@ -247,21 +274,32 @@ export function initPopup(doc: Document): void {
       return false;
     }
     if (isResponse(raw)) {
-      apply(raw);
+      apply(raw, request !== undefined);
       return raw.ok;
     }
     showBanner(UNREACHABLE);
     if (request !== undefined) {
-      list.replaceChildren(note('No stations loaded.'));
+      stations = [];
+      listState = 'failed';
+      listError = UNREACHABLE;
+      renderList();
     }
     return false;
   };
 
   /** Start a request whose answer replaces the station list. */
-  const postList = async (message: Record<string, unknown>): Promise<void> => {
+  const postList = async (
+    message: Record<string, unknown>,
+    label = 'Loading stations…'
+  ): Promise<void> => {
     listRequest += 1;
     const request = listRequest;
     failedList = null;
+    stations = [];
+    listState = 'loading';
+    loadingLabel = label;
+    listError = '';
+    renderList();
     const ok = await post(message, request);
     if (!ok && request === listRequest) {
       failedList = message;
@@ -273,8 +311,9 @@ export function initPopup(doc: Document): void {
     if (!message) {
       return;
     }
-    list.replaceChildren(note('Loading stations…'));
-    void postList(message);
+    const label =
+      message['type'] === 'search' ? 'Searching…' : 'Loading stations…';
+    void postList(message, label);
   };
 
   const setChip = (next: Chip): void => {
@@ -287,18 +326,27 @@ export function initPopup(doc: Document): void {
     }
   };
 
+  const clearSearchTimer = (): void => {
+    if (searchTimer !== null) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+  };
+
   const loadChip = async (next: Chip): Promise<void> => {
+    clearSearchTimer();
     setChip(next);
     search.value = '';
     if (next === 'saved') {
       listRequest += 1;
       failedList = null;
       stations = favorites;
-      showBanner('');
+      listState = 'ready';
+      listError = '';
+      showBanner(favoritesUnavailable ? FAVORITES_UNAVAILABLE : '');
       renderList();
       return;
     }
-    list.replaceChildren(note('Loading stations…'));
     if (next === 'popular') {
       await postList({ target: 'controller', type: 'top' });
       return;
@@ -329,18 +377,14 @@ export function initPopup(doc: Document): void {
 
   searchForm.addEventListener('submit', event => {
     event.preventDefault();
-    if (searchTimer !== null) {
-      clearTimeout(searchTimer);
-      searchTimer = null;
-    }
+    clearSearchTimer();
     void runSearch();
   });
 
   search.addEventListener('input', () => {
-    if (searchTimer !== null) {
-      clearTimeout(searchTimer);
-    }
+    clearSearchTimer();
     searchTimer = setTimeout(() => {
+      searchTimer = null;
       void runSearch();
     }, 300);
   });
@@ -354,8 +398,10 @@ export function initPopup(doc: Document): void {
     for (const button of chips) {
       button.setAttribute('aria-pressed', 'false');
     }
-    list.replaceChildren(note('Searching…'));
-    await postList({ target: 'controller', type: 'search', query });
+    await postList(
+      { target: 'controller', type: 'search', query },
+      'Searching…'
+    );
   };
 
   for (const button of chips) {
@@ -418,9 +464,12 @@ export function initPopup(doc: Document): void {
     })
     .catch(() => undefined);
 
-  void post({ target: 'controller', type: 'snapshot' }).then(() =>
-    loadChip('popular')
-  );
+  void post({ target: 'controller', type: 'snapshot' }).then(() => {
+    if (listRequest === 0 && searchTimer === null && search.value === '') {
+      return loadChip('popular');
+    }
+    return undefined;
+  });
 }
 
 if (typeof document !== 'undefined') {

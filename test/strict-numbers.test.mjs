@@ -3,6 +3,7 @@ import fc from 'fast-check';
 
 import { sniffIcyTitle } from '../app/scripts/icy.ts';
 import { parseCount } from '../app/scripts/numbers.ts';
+import { resolveStreams } from '../app/scripts/playlist.ts';
 import { readCappedText } from '../app/scripts/radio-browser.ts';
 
 /**
@@ -145,6 +146,25 @@ describe('strict header counts', function () {
         error = caught;
       });
       expect(error?.message).to.equal('Directory response was too large');
+    });
+  });
+
+  describe('playlist Content-Length', function () {
+    it('reads a small playlist whose Content-Length is not a plain count', async function () {
+      const fetchImpl = async () =>
+        new Response('[playlist]\nFile1=https://stream.example/live.mp3\n', {
+          headers: {
+            'Content-Type': 'audio/x-scpls',
+            'Content-Length': '0x20000',
+          },
+        });
+      const resolved = await resolveStreams('https://a.example/listen.pls', {
+        fetchImpl,
+      });
+      expect(resolved).to.deep.equal({
+        streams: ['https://stream.example/live.mp3'],
+        fromPlaylist: true,
+      });
     });
   });
 });
