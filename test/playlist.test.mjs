@@ -507,6 +507,59 @@ describe('playlists', function () {
       expect(error.message).to.equal(PLAYLIST_HLS);
     });
 
+    it('resolves an extensionless URL that redirects to a playlist served as text/plain', async function () {
+      const url = 'https://radio.example/listen';
+      const net = fakeNetwork({
+        [url]: () => {
+          const response = new Response(fixture('somafm-groovesalad.pls'), {
+            status: 200,
+            headers: { 'content-type': 'text/plain' },
+          });
+          Object.defineProperty(response, 'url', {
+            value: 'https://cdn.example/groovesalad.pls',
+          });
+          return response;
+        },
+      });
+      const result = await resolveStreams(url, net);
+      expect(result.fromPlaylist).to.equal(true);
+      expect(result.streams[0]).to.equal(
+        'https://ice1.somafm.com/groovesalad-128-mp3'
+      );
+    });
+
+    it('refuses HLS when an extensionless URL redirects to .m3u8 served as text/plain', async function () {
+      const url = 'https://radio.example/listen';
+      const net = fakeNetwork({
+        [url]: () => {
+          const response = new Response(fixture('bbc-hls-master.m3u8'), {
+            status: 200,
+            headers: { 'content-type': 'text/plain' },
+          });
+          Object.defineProperty(response, 'url', {
+            value: 'https://cdn.example/master.m3u8',
+          });
+          return response;
+        },
+      });
+      const error = await resolveStreams(url, net).catch(caught => caught);
+      expect(error).to.be.instanceOf(PlaylistError);
+      expect(error.message).to.equal(PLAYLIST_HLS);
+    });
+
+    it('surfaces PLAYLIST_TOO_LARGE instead of falling back to direct playback on an extensionless playlist', async function () {
+      const url = 'https://radio.example/live';
+      const huge = endlessBody(
+        'audio/x-mpegurl',
+        'http://a.example/x\n'.repeat(900)
+      );
+      const net = fakeNetwork({ [url]: huge.respond });
+      const error = await resolveStreams(url, net).catch(caught => caught);
+      expect(error).to.be.instanceOf(PlaylistError);
+      expect(error.message).to.equal(PLAYLIST_TOO_LARGE);
+      expect(huge.state.cancelled).to.equal(true);
+    });
+
     it('reads a plain M3U named .m3u8', async function () {
       const url = 'https://a.example/jazz.m3u8';
       const net = fakeNetwork({ [url]: fixture('icecast-mount.m3u8') });

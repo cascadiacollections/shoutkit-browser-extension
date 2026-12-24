@@ -708,11 +708,16 @@ async function fetchPlaylist(
   }
   const contentType = response.headers.get('content-type');
   const typed = playlistFormatFromType(contentType);
+  const redirectedHint =
+    response.url && isPlayableStreamUrl(response.url)
+      ? playlistFormatFromUrl(response.url)
+      : null;
+  const effectiveHint = hint ?? redirectedHint;
   if (!response.ok) {
     await cancelBody(response);
     throw new PlaylistError(PLAYLIST_UNREACHABLE);
   }
-  if (!typed && (isMediaType(contentType) || !hint)) {
+  if (!typed && (isMediaType(contentType) || !effectiveHint)) {
     await cancelBody(response);
     return 'media';
   }
@@ -827,6 +832,9 @@ export async function resolveStreams(
   } catch (error) {
     if (options.signal?.aborted) {
       throw abortReason(options.signal);
+    }
+    if (error instanceof PlaylistError && !error.retryable) {
+      throw error;
     }
     if (!hint) {
       // Not named as a playlist and could not be checked: play it as before.
