@@ -25,8 +25,8 @@
   },
   "devDependencies": {
     "chai": "6.3.0",
-    "chrome-types": "^0.1.469",
-    "fast-check": "4.11.0",
+    "chrome-types": "^0.1.470",
+    "fast-check": "5.0.1",
     "minimist": "1.2.8",
     "mocha": "12.0.3",
     "oxfmt": "^0.84.0",
@@ -35,9 +35,9 @@
     "serialize-javascript": "7.1.5",
     "sinon": "^22.1.0",
     "sinon-chrome": "3.0.1",
-    "ts-loader": "10.0.0-rc.2",
+    "ts-loader": "10.0.0",
     "typescript": "7.1.2",
-    "webpack": "5.113.0",
+    "webpack": "5.114.1",
     "webpack-cli": "7.3.3"
   },
   "overrides": {
