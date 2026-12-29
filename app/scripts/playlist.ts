@@ -183,7 +183,7 @@ function lines(text: string): string[] {
 
 /** Real HLS, master or media playlist. Refused as before. */
 export function isHlsPlaylist(text: string): boolean {
-  return /^[ \t]*#EXT-X-/im.test(text);
+  return /^[ \t]*#EXT-X-/im.test(text.replace(/^\uFEFF/, ''));
 }
 
 /**
@@ -611,8 +611,8 @@ function keyOf(url: string): string {
   }
 }
 
-function hasBinary(bytes: Uint8Array): boolean {
-  const end = Math.min(bytes.length, 512);
+function hasBinary(bytes: Uint8Array, limit = 512): boolean {
+  const end = Math.min(bytes.length, limit);
   for (let index = 0; index < end; index += 1) {
     if (bytes[index] === 0) {
       return true;
@@ -641,7 +641,10 @@ async function readCapped(
   }
   if (!response.body) {
     const text = await bounded(response.text(), signal);
-    if (text.length > maxBytes) {
+    if (
+      text.length > maxBytes ||
+      new TextEncoder().encode(text).byteLength > maxBytes
+    ) {
       throw new PlaylistError(PLAYLIST_TOO_LARGE);
     }
     return text;
@@ -659,7 +662,7 @@ async function readCapped(
       if (!(chunk instanceof Uint8Array)) {
         throw new PlaylistError(PLAYLIST_UNREACHABLE);
       }
-      if (received === 0 && hasBinary(chunk)) {
+      if (received < 512 && hasBinary(chunk, 512 - received)) {
         return null;
       }
       received += chunk.length;
