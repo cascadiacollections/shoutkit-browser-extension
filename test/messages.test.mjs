@@ -4,7 +4,7 @@
 // background lets through: which URLs reach the player, which hosts are
 // fetched, and what is saved.
 import { expect } from 'chai';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { stationFromUnknown } from '../app/scripts/stations.ts';
 
@@ -278,7 +278,7 @@ describe('background messages', function () {
       { requiredKeys: ['target', 'type'] }
     );
     await fc.assert(
-      fc.asyncProperty(message, async request => {
+      fc.property(message, async request => {
         const answer = await env.send(request);
         expect(answer.ok).to.be.a('boolean');
         expect(answer.snapshot).to.be.an('object');

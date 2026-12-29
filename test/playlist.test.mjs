@@ -2,7 +2,7 @@
 // through DomAudioPlayer and the controller. Fixtures are hand-written in
 // the shape real stations serve; nothing here touches the network.
 import { expect } from 'chai';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 
 import { DomAudioPlayer } from '../app/scripts/audio-engine.ts';
@@ -909,8 +909,8 @@ describe('playlists', function () {
         .map(parts => parts.join(''))
     );
 
-    it('parsers never throw and return trimmed, non-empty strings', function () {
-      fc.assert(
+    it('parsers never throw and return trimmed, non-empty strings', async function () {
+      await fc.assert(
         fc.property(body, text => {
           for (const parse of [parsePls, parseM3u, parseXspf, parseAsx]) {
             const out = parse(text);
@@ -931,8 +931,8 @@ describe('playlists', function () {
       );
     });
 
-    it('only playable, credential-free http(s) URLs come out', function () {
-      fc.assert(
+    it('only playable, credential-free http(s) URLs come out', async function () {
+      await fc.assert(
         fc.property(body, text => {
           const { hls, urls } = playlistEntries(text, base);
           if (hls) {
@@ -952,13 +952,13 @@ describe('playlists', function () {
       );
     });
 
-    it('round-trips generated playlists in every format', function () {
+    it('round-trips generated playlists in every format', async function () {
       const xml = value =>
         value
           .replaceAll('&', '&amp;')
           .replaceAll('<', '&lt;')
           .replaceAll('"', '&quot;');
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.array(fc.webUrl({ withQueryParameters: true }), {
             minLength: 1,
@@ -1037,7 +1037,7 @@ describe('playlists', function () {
         fc.constant(undefined)
       );
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.dictionary(
             fc.constantFrom(
               'https://pl.example/top.pls',

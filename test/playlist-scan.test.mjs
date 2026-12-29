@@ -3,7 +3,7 @@
 // parsers are kept below, unchanged, as the reference the new ones are
 // compared against.
 import { expect } from 'chai';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   PLAYLIST_MAX_BYTES,
@@ -232,8 +232,8 @@ describe('playlist tag scans', function () {
           `${head}${open}${sp}${entries.join(sp)}${sp}</asx>`
       );
 
-    it('reads random well-formed ASX the same as #287', function () {
-      fc.assert(
+    it('reads random well-formed ASX the same as #287', async function () {
+      await fc.assert(
         fc.property(asxDocument, text => {
           expect(parseAsx(text)).to.deep.equal(legacyParseAsx(text));
         }),
@@ -278,8 +278,8 @@ describe('playlist tag scans', function () {
           `<?xml version="1.0"?><playlist version="1">${own}<trackList>${tracks.join('\n')}</trackList></playlist>`
       );
 
-    it('reads random well-formed XSPF the same as #287', function () {
-      fc.assert(
+    it('reads random well-formed XSPF the same as #287', async function () {
+      await fc.assert(
         fc.property(xspfDocument, text => {
           expect(parseXspf(text)).to.deep.equal(legacyParseXspf(text));
         }),
@@ -332,8 +332,8 @@ describe('playlist tag scans', function () {
       )
       .map(parts => parts.join(''));
 
-    it('reads any tag soup the same as #287', function () {
-      fc.assert(
+    it('reads any tag soup the same as #287', async function () {
+      await fc.assert(
         fc.property(soup, text => {
           expect(parseAsx(text)).to.deep.equal(legacyParseAsx(text));
           expect(parseXspf(text)).to.deep.equal(legacyParseXspf(text));

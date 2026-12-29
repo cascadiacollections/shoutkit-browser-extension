@@ -3,7 +3,7 @@
 // directory, and favorites read back from storage. The example tests pin
 // known cases; these generate inputs and check the contracts callers rely on.
 import { expect } from 'chai';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { sanitizeStationList } from '../app/scripts/favorites.ts';
 import {
@@ -19,11 +19,11 @@ import {
 import { mapStation, stationFromUnknown } from '../app/scripts/stations.ts';
 
 const RUNS = Number(process.env.FC_RUNS ?? 200);
-// Every property here is synchronous, so fc.assert throws rather than
-// returning a promise. FC_RUNS=20000 npm test searches longer.
-/** @param {import('fast-check').IProperty<unknown[]>} property */
-function assert(property) {
-  fc.assert(property, { numRuns: RUNS });
+// fast-check 5 always returns a promise from fc.assert. FC_RUNS=20000 npm
+// test searches longer.
+/** @param {import('fast-check').Property<unknown[]>} property */
+async function assert(property) {
+  await fc.assert(property, { numRuns: RUNS });
 }
 
 // Text a station might use for an artist or a title: no quote characters or
@@ -44,8 +44,8 @@ describe('properties', function () {
   this.timeout(60_000);
 
   describe('ICY metadata', () => {
-    it('parses any block without throwing, to null or a trimmed track', () => {
-      assert(
+    it('parses any block without throwing, to null or a trimmed track', async () => {
+      await assert(
         fc.property(fc.string({ maxLength: 300, unit: 'binary' }), raw => {
           const track = parseIcyMetadataBlock(raw);
           if (track === null) return;
@@ -56,7 +56,7 @@ describe('properties', function () {
       );
     });
 
-    it('never shows key=" or key=\' wire format', () => {
+    it('never shows key=" or key=\' wire format', async () => {
       // Token soup like the koplugin's `icy` fuzz target: binary strings
       // rarely put a quote right after an `=`.
       const token = fc.constantFrom(
@@ -80,7 +80,7 @@ describe('properties', function () {
         'E=MC²',
         'Spot Block End'
       );
-      assert(
+      await assert(
         fc.property(fc.array(token, { maxLength: 12 }), parts => {
           const track = parseIcyMetadataBlock(parts.join(''));
           if (track === null) return;
@@ -92,8 +92,8 @@ describe('properties', function () {
       );
     });
 
-    it("round-trips StreamTitle='Artist - Title'; with either quote", () => {
-      assert(
+    it("round-trips StreamTitle='Artist - Title'; with either quote", async () => {
+      await assert(
         fc.property(
           words,
           words,
@@ -107,13 +107,13 @@ describe('properties', function () {
       );
     });
 
-    it('keeps apostrophes inside a single-quoted title', () => {
+    it('keeps apostrophes inside a single-quoted title', async () => {
       // `Don't Stop`, `Guns N' Roses`: an apostrophe that no field break
       // follows is part of the value.
       const withApostrophe = fc
         .tuple(words, words)
         .map(([a, b]) => `${a}'${b}`);
-      assert(
+      await assert(
         fc.property(withApostrophe, title => {
           expect(
             parseIcyMetadataBlock(`StreamTitle='${title}';`)
@@ -125,8 +125,8 @@ describe('properties', function () {
       );
     });
 
-    it('extracts exactly the frame the length byte announces', () => {
-      assert(
+    it('extracts exactly the frame the length byte announces', async () => {
+      await assert(
         fc.property(
           fc.integer({ min: 1, max: 64 }),
           fc.integer({ min: 0, max: 4 }),
@@ -147,8 +147,8 @@ describe('properties', function () {
       );
     });
 
-    it('never reads past the buffer or accepts a bad metaint', () => {
-      assert(
+    it('never reads past the buffer or accepts a bad metaint', async () => {
+      await assert(
         fc.property(
           fc.uint8Array({ maxLength: 600 }),
           fc.oneof(
@@ -246,8 +246,8 @@ describe('properties', function () {
       return null;
     }
 
-    it('reads the title from any mix of fields, quotes and separators', () => {
-      assert(
+    it('reads the title from any mix of fields, quotes and separators', async () => {
+      await assert(
         fc.property(block, ({ fields, separator, end }) => {
           const raw =
             fields
@@ -261,8 +261,8 @@ describe('properties', function () {
       );
     });
 
-    it('reads a cue block nested in StreamTitle behind an empty artist', () => {
-      assert(
+    it('reads a cue block nested in StreamTitle behind an empty artist', async () => {
+      await assert(
         fc.property(words, fc.option(words, { nil: '' }), (title, artist) => {
           const text = artist ? `${artist} - ${title}` : title;
           const raw = `StreamTitle=' - text="${text}" amgTrackId="1"';`;
@@ -271,8 +271,8 @@ describe('properties', function () {
       );
     });
 
-    it('finishes quickly on deeply nested or repetitive blocks', () => {
-      assert(
+    it('finishes quickly on deeply nested or repetitive blocks', async () => {
+      await assert(
         fc.property(
           fc.integer({ min: 1, max: 400 }),
           fc.constantFrom(
@@ -296,13 +296,13 @@ describe('properties', function () {
       );
     });
 
-    it('decodes valid UTF-8 unchanged and never throws on other bytes', () => {
-      assert(
+    it('decodes valid UTF-8 unchanged and never throws on other bytes', async () => {
+      await assert(
         fc.property(fc.string({ maxLength: 120, unit: 'grapheme' }), text => {
           expect(decodeIcyText(new TextEncoder().encode(text))).to.equal(text);
         })
       );
-      assert(
+      await assert(
         fc.property(fc.uint8Array({ maxLength: 300 }), bytes => {
           const text = decodeIcyText(bytes);
           expect(text.length > 0).to.equal(bytes.length > 0);
@@ -310,7 +310,7 @@ describe('properties', function () {
       );
     });
 
-    it('decodes Latin-1 text that is not valid UTF-8 as Latin-1', () => {
+    it('decodes Latin-1 text that is not valid UTF-8 as Latin-1', async () => {
       const latin1 = fc.string({
         unit: fc
           .oneof(
@@ -321,7 +321,7 @@ describe('properties', function () {
         minLength: 1,
         maxLength: 60,
       });
-      assert(
+      await assert(
         fc.property(latin1, text => {
           const bytes = Uint8Array.from(text, c => c.charCodeAt(0));
           let utf8 = true;
@@ -358,7 +358,7 @@ describe('properties', function () {
 
     it('reads the same title however the stream is chunked or cut short', async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 3000 }),
           fc.uint8Array({ minLength: 0, maxLength: 200 }),
           fc.uint8Array({ maxLength: 300 }),
@@ -421,7 +421,7 @@ describe('properties', function () {
 
     it('ignores any icy-metaint header it cannot use', async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.oneof(
             fc.string({ maxLength: 12 }),
             fc.constantFrom('0', '-1', '1.5', '65537', '8192, 8192', 'NaN')
@@ -495,11 +495,11 @@ describe('properties', function () {
       { requiredKeys: [] }
     );
 
-    it('a station that is saved comes back unchanged when favorites load', () => {
+    it('a station that is saved comes back unchanged when favorites load', async () => {
       // Favorites are stored as the Station the popup showed and re-checked
       // by sanitizeStationList on every load. If a second pass changes or
       // drops a station, a saved favorite silently changes or disappears.
-      assert(
+      await assert(
         fc.property(directoryStation, raw => {
           const station = mapStation(raw);
           if (!station) return;
@@ -509,8 +509,8 @@ describe('properties', function () {
       );
     });
 
-    it('accepted stations have a playable, non-HLS stream and bounded fields', () => {
-      assert(
+    it('accepted stations have a playable, non-HLS stream and bounded fields', async () => {
+      await assert(
         fc.property(directoryStation, raw => {
           const station = mapStation(raw);
           if (!station) return;
@@ -530,8 +530,8 @@ describe('properties', function () {
       );
     });
 
-    it('parses any directory body to stations or a DirectoryError', () => {
-      assert(
+    it('parses any directory body to stations or a DirectoryError', async () => {
+      await assert(
         fc.property(
           fc.oneof(
             fc.string({ maxLength: 200 }),
@@ -551,8 +551,8 @@ describe('properties', function () {
       );
     });
 
-    it('a directory page lists each station ID once, the first kept', () => {
-      assert(
+    it('a directory page lists each station ID once, the first kept', async () => {
+      await assert(
         fc.property(
           fc
             .array(directoryStation, { maxLength: 6 })
@@ -578,7 +578,7 @@ describe('properties', function () {
       );
     });
 
-    it('stored favorites never yield a non-web stream or non-https artwork', () => {
+    it('stored favorites never yield a non-web stream or non-https artwork', async () => {
       // Storage can be edited (devtools, another extension version, a synced
       // profile). The popup puts favicon into an <img src> and the stream into
       // an <audio src>, so a javascript:, data: or file: URL must never come
@@ -610,7 +610,7 @@ describe('properties', function () {
         },
         { requiredKeys: [] }
       );
-      assert(
+      await assert(
         fc.property(fc.array(stored, { maxLength: 8 }), entries => {
           for (const station of sanitizeStationList(entries)) {
             const stream = new URL(station.streamUrl);
@@ -626,7 +626,7 @@ describe('properties', function () {
       );
     });
 
-    it('server discovery only ever yields radio-browser.info mirrors', () => {
+    it('server discovery only ever yields radio-browser.info mirrors', async () => {
       const name = fc.oneof(
         fc.domain(),
         fc.domain().map(d => `${d}.api.radio-browser.info`),
@@ -637,7 +637,7 @@ describe('properties', function () {
           'API.Radio-Browser.Info'
         )
       );
-      assert(
+      await assert(
         fc.property(
           fc.array(fc.record({ name: fc.oneof(name, fc.anything()) })),
           entries => {
