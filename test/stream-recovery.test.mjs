@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { DomAudioPlayer } from '../app/scripts/audio-engine.ts';
 import { ShoutKitController } from '../app/scripts/controller.ts';
@@ -523,7 +523,7 @@ describe('stream recovery', function () {
         .webPath()
         .map(path => `https://entry.example/s${path.replace(/[?#].*$/, '')}`);
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           entry,
           fc.integer({ min: 1, max: 6 }),
           fc.boolean(),

@@ -8,7 +8,7 @@
 //
 // FC_RUNS=200000 npm test searches longer.
 import { expect } from 'chai';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readFileSync, readdirSync } from 'node:fs';
 import { domainToUnicode } from 'node:url';
 
@@ -279,7 +279,7 @@ describe('URL rules agree (shoutkit#331 url-rules)', function () {
     }
   });
 
-  it('agree on generated addresses', () => {
-    fc.assert(fc.property(address, checkAgreement), { numRuns: RUNS });
+  it('agree on generated addresses', async () => {
+    await fc.assert(fc.property(address, checkAgreement), { numRuns: RUNS });
   });
 });

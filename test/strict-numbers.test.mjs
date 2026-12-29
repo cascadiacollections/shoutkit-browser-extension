@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { sniffIcyTitle } from '../app/scripts/icy.ts';
 import { parseCount } from '../app/scripts/numbers.ts';
@@ -62,8 +62,8 @@ describe('strict header counts', function () {
     expect(parseCount(undefined)).to.equal(null);
   });
 
-  it('property: a count is accepted exactly when it is 1-15 ASCII digits, and prints back', function () {
-    fc.assert(
+  it('property: a count is accepted exactly when it is 1-15 ASCII digits, and prints back', async function () {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 20 }), value => {
         const parsed = parseCount(value);
         expect(parsed !== null).to.equal(/^[0-9]{1,15}$/.test(value));
