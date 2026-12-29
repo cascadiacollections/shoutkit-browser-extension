@@ -507,6 +507,93 @@ describe('playlists', function () {
       expect(error.message).to.equal(PLAYLIST_HLS);
     });
 
+    it('refuses a BOM-prefixed HLS playlist without #EXTM3U', async function () {
+      const url = 'https://a.example/live.m3u8';
+      const bomHls =
+        '\uFEFF#EXT-X-VERSION:3\n#EXTINF:10,\nhttps://a.example/seg.ts\n';
+      expect(isHlsPlaylist(bomHls)).to.equal(true);
+      expect(playlistEntries(bomHls, url)).to.deep.equal({
+        hls: true,
+        urls: [],
+      });
+      const net = fakeNetwork({ [url]: bomHls });
+      const error = await resolveStreams(url, net).catch(caught => caught);
+      expect(error).to.be.instanceOf(PlaylistError);
+      expect(error.message).to.equal(PLAYLIST_HLS);
+    });
+
+    it('detects binary streams split across initial chunks', async function () {
+      const url = 'https://a.example/listen.pls';
+      const net = fakeNetwork({
+        [url]: () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new Uint8Array([0x49]));
+                controller.enqueue(
+                  new Uint8Array([0x44, 0x33, 0x03, 0x00, 0x00, 0x00])
+                );
+                controller.close();
+              },
+            }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/octet-stream' },
+            }
+          ),
+      });
+      expect(await resolveStreams(url, net)).to.deep.equal({
+        streams: [url],
+        fromPlaylist: false,
+      });
+    });
+
+    it('ignores NUL bytes after the first 512 bytes when split across chunks', async function () {
+      const url = 'https://a.example/listen.pls';
+      const head = new TextEncoder().encode(
+        '[playlist]\nFile1=https://stream.example/live.mp3\n'
+      );
+      const pad = new Uint8Array(512 - head.length).fill(0x20);
+      const net = fakeNetwork({
+        [url]: () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(head);
+                controller.enqueue(pad);
+                controller.enqueue(new Uint8Array([0x00]));
+                controller.close();
+              },
+            }),
+            {
+              status: 200,
+              headers: { 'content-type': 'audio/x-scpls' },
+            }
+          ),
+      });
+      expect(await resolveStreams(url, net)).to.deep.equal({
+        streams: ['https://stream.example/live.mp3'],
+        fromPlaylist: true,
+      });
+    });
+
+    it('enforces the UTF-8 byte cap when response.body is unavailable', async function () {
+      const url = 'https://a.example/listen.pls';
+      const body = 'é'.repeat(40_000);
+      const net = fakeNetwork({
+        [url]: () => ({
+          ok: true,
+          url,
+          headers: new Headers({ 'content-type': 'audio/x-scpls' }),
+          body: null,
+          text: async () => body,
+        }),
+      });
+      const error = await resolveStreams(url, net).catch(caught => caught);
+      expect(error).to.be.instanceOf(PlaylistError);
+      expect(error.message).to.equal(PLAYLIST_TOO_LARGE);
+    });
+
     it('resolves an extensionless URL that redirects to a playlist served as text/plain', async function () {
       const url = 'https://radio.example/listen';
       const net = fakeNetwork({
