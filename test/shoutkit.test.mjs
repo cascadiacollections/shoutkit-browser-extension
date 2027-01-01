@@ -251,6 +251,18 @@ describe('ShoutKit extension', function () {
       expect(longIcon.favicon).to.equal('');
       expect(sanitizeStationList([longIcon])).to.deep.equal([longIcon]);
     });
+
+    it('does not cut an emoji in half when a name is capped', function () {
+      // 199 ASCII characters then an emoji (two UTF-16 units): slicing at 200
+      // kept the high surrogate alone, which shows as a replacement glyph.
+      const mapped = mapStation({
+        stationuuid: station.id,
+        name: `${'a'.repeat(199)}\u{1F600}`,
+        url_resolved: 'https://example.com/live.mp3',
+      });
+      expect(mapped.name).to.equal('a'.repeat(199));
+      expect(sanitizeStationList([mapped])).to.deep.equal([mapped]);
+    });
   });
 
   describe('favorites', function () {
