@@ -11,6 +11,8 @@ const UNREACHABLE =
 const FAVORITES_UNAVAILABLE =
   "Saved stations couldn't be read, so saving is off. They are left as they were.";
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
 type Chip =
   | 'popular'
   | 'saved'
@@ -199,7 +201,8 @@ export function initPopup(doc: Document): void {
     const mark = doc.createElement('span');
     mark.className = 'monogram';
     mark.setAttribute('aria-hidden', 'true');
-    mark.textContent = station.name.slice(0, 1).toUpperCase();
+    const first = graphemes.segment(station.name).containing(0);
+    mark.textContent = first?.segment.toUpperCase() ?? '';
     return mark;
   };
 
