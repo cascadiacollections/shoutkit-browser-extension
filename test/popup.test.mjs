@@ -414,6 +414,25 @@ describe('popup', function () {
     ]);
   });
 
+  it('keeps the full first character in a station monogram', async function () {
+    const emoji = stationNamed('🎙️ FM', 'emoji');
+    const accented = {
+      ...stationNamed('e\u0301cho FM', 'accented'),
+      favicon: 'https://example.com/echo.png',
+    };
+    globalThis.chrome = fakeChrome(async () => response([emoji, accented]));
+    const doc = fakeDocument();
+    initPopup(doc);
+    await settle();
+
+    const [firstRow, secondRow] = doc.byId['list'].children;
+    expect(firstRow.children[0].children[0].textContent).to.equal('🎙️');
+
+    const main = secondRow.children[0];
+    main.children[0].dispatch('error');
+    expect(main.children[0].textContent).to.equal('E\u0301');
+  });
+
   describe('a list that failed to load', function () {
     function offlineThenOnline() {
       const state = { online: false, requests: [] };
