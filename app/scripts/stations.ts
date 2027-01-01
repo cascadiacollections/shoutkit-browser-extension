@@ -72,7 +72,15 @@ function text(value: unknown, max: number): string {
   if (typeof value !== 'string') {
     return '';
   }
-  return value.trim().slice(0, max);
+  const trimmed = value.trim();
+  if (trimmed.length <= max) {
+    return trimmed;
+  }
+  const cut = trimmed.slice(0, max);
+  // A cut between the two halves of an emoji leaves a lone high surrogate,
+  // which renders as a replacement glyph. Drop it.
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
 function upper(value: unknown): unknown {
