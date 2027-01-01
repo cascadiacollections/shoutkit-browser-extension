@@ -383,6 +383,9 @@ export function initPopup(doc: Document): void {
 
   search.addEventListener('input', () => {
     clearSearchTimer();
+    // Invalidate the previous list before waiting for the debounce.
+    listRequest += 1;
+    failedList = null;
     searchTimer = setTimeout(() => {
       searchTimer = null;
       void runSearch();

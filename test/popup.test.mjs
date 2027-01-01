@@ -604,6 +604,46 @@ describe('popup', function () {
     });
   });
 
+  it('ignores an older search reply during the next input debounce', async function () {
+    const clock = sinon.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    });
+    try {
+      const jazzReply = deferred();
+      const queries = [];
+      globalThis.chrome = fakeChrome(async message => {
+        if (message.type === 'search') {
+          queries.push(message.query);
+          return message.query === 'jazz'
+            ? jazzReply.promise
+            : response([stationNamed('Rock FM', 'rock-fm')]);
+        }
+        return response([]);
+      });
+      const doc = fakeDocument();
+      initPopup(doc);
+      await clock.tickAsync(0);
+
+      const search = doc.byId['search'];
+      search.value = 'jazz';
+      search.dispatch('input');
+      await clock.tickAsync(300);
+      search.value = 'rock';
+      search.dispatch('input');
+      jazzReply.resolve(response([stationNamed('Jazz FM', 'jazz-fm')]));
+      await clock.tickAsync(0);
+
+      expect(queries).to.deep.equal(['jazz']);
+      expect(listNames(doc).join(' ')).to.not.include('Jazz FM');
+
+      await clock.tickAsync(300);
+      expect(queries).to.deep.equal(['jazz', 'rock']);
+      expect(listNames(doc).join(' ')).to.include('Rock FM');
+    } finally {
+      clock.restore();
+    }
+  });
+
   it('cancels a pending debounced search when a genre chip is picked', async function () {
     const clock = sinon.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout'],
