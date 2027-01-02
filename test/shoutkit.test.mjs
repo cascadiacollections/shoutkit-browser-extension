@@ -252,6 +252,26 @@ describe('ShoutKit extension', function () {
       expect(sanitizeStationList([longIcon])).to.deep.equal([longIcon]);
     });
 
+    it('discards an oversized favicon instead of changing its URL', function () {
+      const origin = 'https://example.com/';
+      const atLimit = origin + 'a'.repeat(500 - origin.length);
+      const oversized = `${atLimit}.png`;
+      const directoryRecord = {
+        stationuuid: station.id,
+        name: station.name,
+        url: station.streamUrl,
+      };
+
+      expect(mapStation({ ...directoryRecord, favicon: oversized }).favicon)
+        .to.equal('');
+      expect(stationFromUnknown({ ...station, favicon: oversized }).favicon)
+        .to.equal('');
+      expect(mapStation({ ...directoryRecord, favicon: atLimit }).favicon)
+        .to.equal(atLimit);
+      expect(stationFromUnknown({ ...station, favicon: atLimit }).favicon)
+        .to.equal(atLimit);
+    });
+
     it('does not cut an emoji in half when a name is capped', function () {
       // 199 ASCII characters then an emoji (two UTF-16 units): slicing at 200
       // kept the high surrogate alone, which shows as a replacement glyph.

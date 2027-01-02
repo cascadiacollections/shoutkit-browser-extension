@@ -95,18 +95,19 @@ function bitrateOf(value: unknown): number {
   return Math.min(Math.round(number), 10000);
 }
 
+const MAX_FAVICON_URL_LENGTH = 500;
+
 function httpsUrl(value: unknown): string {
-  const raw = text(value, 500);
-  if (!raw) {
+  const raw = text(value, Number.POSITIVE_INFINITY);
+  // Truncating a URL can point to a different image.
+  if (!raw || raw.length > MAX_FAVICON_URL_LENGTH) {
     return '';
   }
   try {
     const url = new URL(raw);
     const normalized = url.toString();
-    // Normalizing percent-encodes spaces and the like, so the result can be
-    // longer than the input. Over the cap, the next load would truncate it
-    // to a different URL; drop it instead.
-    return url.protocol === 'https:' && normalized.length <= 500
+    // Normalization can expand the URL, e.g. by percent-encoding spaces.
+    return url.protocol === 'https:' && normalized.length <= MAX_FAVICON_URL_LENGTH
       ? normalized
       : '';
   } catch {
@@ -159,7 +160,7 @@ export function mapStation(value: unknown): Station | null {
     id: text(raw['stationuuid'], 80),
     name: text(raw['name'], 200),
     streamUrl,
-    favicon: text(raw['favicon'], 500),
+    favicon: raw['favicon'],
     countryCode: text(raw['countrycode'], 8),
     tags: text(raw['tags'], 300),
     codec: text(raw['codec'], 20),
