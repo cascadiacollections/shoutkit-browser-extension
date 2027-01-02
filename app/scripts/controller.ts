@@ -53,6 +53,14 @@ export interface ShoutKitControllerDeps {
 }
 
 const LIST_LIMIT = 25;
+const MAX_QUERY_LENGTH = 80;
+
+/** Cuts a query to the cap, dropping a surrogate half left at the cut. */
+function capQuery(text: string): string {
+  const cut = text.slice(0, MAX_QUERY_LENGTH);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
 
 /**
  * How long a stream must stay up before its next drop gets a fresh reconnect
@@ -284,7 +292,7 @@ export class ShoutKitController {
   }
 
   async search(query: string): Promise<Station[]> {
-    return this.#directory.search(query.trim().slice(0, 80), LIST_LIMIT);
+    return this.#directory.search(capQuery(query.trim()), LIST_LIMIT);
   }
 
   async topStations(): Promise<Station[]> {
