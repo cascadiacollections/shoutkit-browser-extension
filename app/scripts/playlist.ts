@@ -189,12 +189,24 @@ export function isHlsPlaylist(text: string): boolean {
 /**
  * `[playlist]` / `File1=…` / `NumberOfEntries=…`. Keys are matched without
  * regard to case, and entries are ordered by their number, not their line.
+ * If the file uses sections, only `[playlist]` contains playable entries.
  */
 export function parsePls(text: string): string[] {
   const found: { index: number; line: number; url: string }[] = [];
   const all = lines(text);
+  const sectionHeader = /^\s*\[([^\]]+)\]\s*$/;
+  let inPlaylist = !all.some(line => sectionHeader.test(line));
   for (let line = 0; line < all.length; line += 1) {
-    const match = /^\s*file(\d{1,9})\s*=(.*)$/i.exec(all[line] ?? '');
+    const raw = all[line] ?? '';
+    const section = sectionHeader.exec(raw);
+    if (section) {
+      inPlaylist = section[1]?.toLowerCase() === 'playlist';
+      continue;
+    }
+    if (!inPlaylist) {
+      continue;
+    }
+    const match = /^\s*file(\d{1,9})\s*=(.*)$/i.exec(raw);
     if (!match) {
       continue;
     }

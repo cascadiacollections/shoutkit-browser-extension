@@ -200,6 +200,33 @@ describe('playlists', function () {
       ]);
     });
 
+    it('only plays File entries inside the playlist section', function () {
+      const text = [
+        'File1=https://stream.example/preamble.mp3',
+        '[metadata]',
+        'File1=https://stream.example/metadata.mp3',
+        ' \t[PlAyLiSt]  ',
+        'File2=https://stream.example/second.mp3',
+        'File1=https://stream.example/first.mp3',
+        '[archive]',
+        'File1=https://stream.example/archive.mp3',
+      ].join('\r\n');
+      expect(playlistEntries(text, 'https://station.example/listen.pls')).to.deep.equal({
+        hls: false,
+        urls: [
+          'https://stream.example/first.mp3',
+          'https://stream.example/second.mp3',
+        ],
+      });
+    });
+
+    it('still reads headerless PLS playlists', function () {
+      expect(parsePls('File2=backup\nFile1=primary')).to.deep.equal([
+        'primary',
+        'backup',
+      ]);
+    });
+
     it('ignores titles, lengths and blank entries', function () {
       expect(
         parsePls('[playlist]\nTitle1=http://not.example/\nFile1=\nFile2= x ')
